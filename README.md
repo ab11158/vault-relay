@@ -1,13 +1,44 @@
-# Vault Relay Mix 9.4.0
+# Vault Relay Mix
 
-这是社区审核定位实验。9.0.0 已获用户反馈通过；9.3.0 仍有“疑似解压并覆盖插件自身文件”红错。本版隔离 Windows 原生引擎及直接依赖界面，保留完整原版的其余代码，进行反向对照。
+**9.5.0 是第②部分的单独排查版，不是完整 8.x 同步流程。请在测试知识库中使用。**
 
-安装附件为 `main.js` 和 `manifest.json`。插件仍免费使用；原创代码的使用与再分发受 LICENSE 约束，第三方依赖遵循 THIRD_PARTY_LICENSES.md。
+本版以用户报告正式扫描已通过的 9.0.0 为原样基准，只加入第②的手机／平板普通增量与同步状态代码和必要依赖。第① Windows 原生引擎与③—⑧完整产品模块不加入。新增命令先预览、再明确确认写入；原有三个基准命令保留。具体范围、本地验证与限制见 [9.5.0 说明](RELEASE-9.5.0.md)。本轮正式扫描结果待确认。
 
-电脑、手机和平板保留三个已通过的基础 ZIP 实验命令。手机／平板另有命令“9.4 反向对照：打开原版控制台（手机／平板）”，明确启动恢复后的原版移动流程。Windows 本版不提供原版完整引擎，不以移动引擎代替。
+**下面的 8.x 功能与安装说明属于历史完整版本，本版操作以 [本轮排查说明](REVIEW-TEST-GUIDE.md) 为准。** 完整原版保留在 8.7.5 的发布附件与源码提交中；尚未加入的原代码不以注释形式放入本版。
 
-请先阅读 [本版范围与测试步骤](RELEASE-9.4.0.md)、[验证记录](TEST-STATUS.md) 和 [原版使用说明](USER-GUIDE.md)。原版使用说明中的完整桌面流程只适用于保留的 8.7.5 等完整版本，本实验版暂不适用。
+## Historical full 8.x documentation
 
-正式扫描和真机互测待确认。原版其余代码已保留不等于所有恢复分支均已验证，具体来源范围见 COMPLEMENT-SOURCE.json；原有 35 段基准摘录另见 ORIGINAL-SYNC-SOURCE.json。
+The following describes the preserved full 8.x version, not the reduced 9.5.0 diagnostic runtime. See [the diagnostic guide](REVIEW-TEST-GUIDE.md) for the current build.
 
-自愿赞助：[爱发电](https://afdian.com/a/ab11158)。赞助不解锁功能，也不影响免费使用。
+Sync notes and attachments between Obsidian vaults on Windows, Android, iPhone, and iPad using incremental ZIP packages. Review incoming changes before writing to the receiving vault. Share access to restricted notes with selected devices.
+
+Vault Relay is free to use. You can transfer ZIPs through the Baidu Netdisk website or app, or move them yourself. There is no Vault Relay account, relay server, Baidu API key, or paid Baidu membership requirement.
+
+## Installation
+
+Once Vault Relay is listed in Obsidian Community Plugins, you can install it there. For manual installation, extract `main.js`, `manifest.json`, and `styles.css` from the [8.7.5 release](https://github.com/ab11158/vault-relay/releases/tag/8.7.5) into the vault's plugins folder under `vault-relay-mix`. Requires Obsidian 1.5.0 or later. If you are upgrading from the original `vault-relay-v4` ID, [migrate your existing settings before enabling Vault Relay Mix](USER-GUIDE.md#从旧插件-id-迁移).
+
+## Network and file access
+
+- The upload and download controls open Baidu Netdisk (`pan.baidu.com`) in your browser. When you use Baidu for transfer, use your own Baidu account in its website or app. Vault Relay prepares ZIPs locally and leaves the cloud upload and download to you. You can also share the ZIP directly between devices.
+- To find and collect ZIPs, Vault Relay reads download folders the platform makes accessible, such as the system Downloads directory, Baidu Netdisk download folders, or a folder you select. These can be outside your vault. The file picker can read ZIPs you explicitly select. It can also read and write a configured Windows transfer folder for exchanging packages. After you confirm processing, Vault Relay can move or remove the processed ZIP according to your choice and the source's permissions.
+- Ordinary notes are readable within the ZIP. Restricted notes use per-note encryption and device-based access rules. See [privacy and authorization](PRIVACY.md) before sharing a package.
+
+## 中文使用说明
+
+Vault Relay 使用增量 ZIP 在多端传输笔记和附件。同步前先审核，可核对同一路径的冲突内容，也可以把受限笔记定向开放给指定设备。可以通过百度网盘网页或 App 传包，也可以用其他方式传包。使用百度网盘无需申请 API、开通网盘会员或自建同步服务器。
+
+- [插件特点、详细使用说明和问答](USER-GUIDE.md)
+- [旧版迁移](USER-GUIDE.md#从旧插件-id-迁移)
+- [隐私与授权](PRIVACY.md)
+- [版本历史](CHANGELOG.md)
+
+## 自愿赞助
+
+[自愿赞助 Vault Relay（爱发电）](https://afdian.com/a/ab11158)
+
+赞助自愿，插件功能、安装和更新均可免费使用。
+
+## License
+
+The [Vault Relay license](LICENSE) permits free installation and use in Obsidian. Permission from the copyright holder is required to reuse original Vault Relay code in other apps or plugins, subject to applicable law. Bundled components retain their [third-party licenses](THIRD_PARTY_LICENSES.md).

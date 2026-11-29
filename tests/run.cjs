@@ -11,6 +11,7 @@ const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
 execFileSync(process.execPath, ['scripts/build.cjs'], { cwd: root });
 assert.equal(fs.readFileSync(path.join(root, 'main.js'), 'utf8'), main, 'build must reproduce committed main.js');
 execFileSync(process.execPath, ['scripts/check-original.cjs'], {cwd:root, stdio:'inherit'});
+execFileSync(process.execPath, ['scripts/check-module-2.cjs'], {cwd:root, stdio:'inherit'});
 
 const NOTE = 'Vault Relay MD 实验.md';
 const TRANSFER = 'Vault Relay MD 实验-传输.zip';
@@ -464,8 +465,6 @@ async function verify(label, desktop) {
 (async () => {
   await verify('desktop environment', true);
   await verify('mobile environment without Node globals', false);
-  for(const file of ['scripts/check-complement.cjs','tests/mobile-complement.cjs','tests/mobile-original-regressions.cjs','tests/complement-entry.cjs']) {
-    execFileSync(process.execPath,[file],{cwd:root,stdio:'inherit'});
-  }
+  execFileSync(process.execPath, ['tests/batch.cjs'], {cwd:root, stdio:'inherit'});
   console.log('PASS reproducible main.js build');
 })().catch(error => { console.error(error); process.exitCode = 1; });

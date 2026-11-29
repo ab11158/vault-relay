@@ -1,0 +1,23 @@
+{
+  "version": "9.5.0",
+  "baseline": "9.0.0",
+  "baselinePublishedCommit": "dc8440ea13c5badff3a73374e8273f37ca1d2258",
+  "baselineRuntimeSha256": "3daf8e8c289e1da4a74d73b84b6f6075b8eeca974b52a46240db84a275f252a9",
+  "originalVersion": "8.7.5",
+  "originalCommit": "012634fc94dd4224ee7fe73a8c03bf2653a5d52e",
+  "originalSourceSha256": "72e41774a3c011b74891b0b3fb37d59d54184209b9f2ad2a86547a41559cb699",
+  "originalUnitCount": 10,
+  "sourceUnits": "ORIGINAL-SYNC-SOURCE.json lists exact original full-line excerpt boundaries and SHA-256 digests; 35 passed baseline excerpts plus 10 added excerpts.",
+  "ordinaryStateUnits": ["VRMobileCore", "VRMobileEngine"],
+  "dependencies": ["isObsidianConfigPath", "assertVaultContentDestination", "VR761Vault", "VR_CONTENT_MANIFEST", "VR_LEGACY_MANIFEST", "VRRetiredZipError", "listSelection", "nativePlanSignature"],
+  "newAssembly": ["src/batch-adapter.js", "scripts/build.cjs", "assembly outside ORIGINAL markers in src/original-batch.js"],
+  "newEntryPlatforms": ["Android", "iPhone", "iPad"],
+  "desktop": "Three passed baseline commands remain; added native experiment refuses before creating state or files. No Windows native engine source included.",
+  "scope": "Isolate module 2 mobile ordinary increment and native sync-state path; no module 1 Windows engine or full product modules 3-8. Logical plan modules overlap, so this is not a claim that every module 2 production wrapper is restored.",
+  "actualPath": ["previewUpload", "scanVault", "scanCatalog", "safeExport", "checkedPack", "latestPlan", "safeApply", "persist and reload isolated state"],
+  "stateKey": "nativeEngineExperiment920",
+  "isolatedGroupId": "vg-92000000000000000000000000000000",
+  "dataProtection": "Keep real device/group/settings; conservative union excludes saved private notes, their attachments and local-only backups. Preserve actual configuration-directory guards. Empty notes retain the approved baseline route.",
+  "limitations": "Native engine contains original backup/equivalence/receipt-state dependencies. Standalone ACK transport is not restored. Full review, group/device registration, external directory scanning, sealed transport, latest startup reconciliation wrappers and advanced recovery UI are excluded. Untested engine branches are not claimed verified.",
+  "formalScan": "pending"
+}
