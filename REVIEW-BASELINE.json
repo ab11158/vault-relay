@@ -1,0 +1,33 @@
+{
+  "version": "9.0.0",
+  "date": "2026-11-30",
+  "status": "Prepared for formal review on the existing Vault Relay Mix entry; no result claimed",
+  "pluginId": "vault-relay-mix",
+  "pluginName": "Vault Relay Mix",
+  "baseline": {
+    "repository": "https://github.com/ab11158/markdown-note-relay",
+    "release": "0.10.0",
+    "releaseCommit": "560d7d865d87966cab26256160eed13cff0be577",
+    "localCommit": "52ed06b8c1e53ea8a8fd018d5d7d896a44361696",
+    "formalResult": "User reported no red Error"
+  },
+  "preservedFullVersion": {
+    "repository": "https://github.com/ab11158/vault-relay",
+    "release": "8.7.5",
+    "commit": "012634fc94dd4224ee7fe73a8c03bf2653a5d52e"
+  },
+  "scope": "Runtime and bundled dependency are byte-for-byte identical to 0.10.0. Plugin manifest, version, documentation and additional review-entry regression checks differ. The rest of the original runtime is not included or commented into this build.",
+  "unchangedFiles": {
+    "ORIGINAL-SYNC-SOURCE.json": "9bce1aaf14491e3bfcc52b707b58e84dd5c630a6cc8b88a053a638086386ecf7",
+    "THIRD_PARTY_LICENSES.md": "3ffa14327f1896d5d63a80f80ddcc0d52303900d6e8c654793177d8e61f31b59",
+    "main.js": "3daf8e8c289e1da4a74d73b84b6f6075b8eeca974b52a46240db84a275f252a9",
+    "scripts/build.cjs": "36dcf5090e475dc458d9315a2af56d2584a0a2eba7edf40e0583876ddcf99dda",
+    "scripts/check-original.cjs": "4504706226ff38a583ebc1f2c88ec610b18d523cc440f4af05e507dac43d0813",
+    "src/original-content.js": "e28506c9bca51dcef67361ec4115aae4461e074a0daf146ac412445530459fa3",
+    "src/original-envelope.js": "1cf1d0a0ca56768402dfee38505b8660dee32714b4685f82d5fe096aa8e16354",
+    "src/original-shared-info.js": "8b6cbe4bdf252a6b6d41477bf0b862a965b5c39c6cb9ddaeed0fe1b1c0740ca2",
+    "src/original-sync-reader.js": "2ef5fa79ef5e3a900cf437bd8a33276d2bed8cd1dc3749ac1404e53ddcdbb767",
+    "src/plugin.js": "7caecb562d699511d7b61f112f24d7420c4e66f9aebf654dd5bd019c14f15649",
+    "vendor/jszip.js": "b1f4f24aefce84a4c6786271087f84385c39ebb1c4e198244088186f4bc81b73"
+  }
+}

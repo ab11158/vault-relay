@@ -1,6 +1,6 @@
 # Third-party licenses
 
-Upstream components are embedded in main.js. Upstream copyright headers are retained. Their licenses apply independently of the original Vault Relay code.
+Upstream components are embedded in main.js. Upstream copyright headers are retained. Their licenses apply independently of the original Markdown Note Relay code.
 
 ## JSZip 3.10.1
 
@@ -33,7 +33,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-Vault Relay uses the MIT license option.
+Markdown Note Relay uses the MIT license option.
 ```
 
 ## pako (bundled by JSZip)
@@ -156,3 +156,5 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+Local changes: the immediate and setImmediate scheduler fallbacks that create script elements are removed; existing timer fallbacks are retained. These changes are inherited from the Vault Relay Mix 8.7.5 dependency build.

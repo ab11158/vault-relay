@@ -1,5 +1,15 @@
 # Vault Relay Mix
 
+**9.0.0 是精简排查版，不是完整 8.x 同步流程。请在测试知识库中使用。**
+
+本版回到 Vault Relay Mix 原社区条目，运行代码完全沿用已获用户报告正式扫描无红色 Error 的 Markdown Note Relay 0.10.0。第一步只恢复插件身份并调整版本及说明。选择有效测试 ZIP 后会直接导入，同路径不同正文会替换；完整控制台、扫描、审核、隐私及历史流程尚未加入。
+
+**下面的 8.x 功能与安装说明属于历史完整版本，本版操作以 [9.0.0 排查版说明](REVIEW-TEST-GUIDE.md) 为准。** 完整原版保留在 8.7.5 的发布附件与源码提交中；尚未加入的原代码不以注释或未调用函数的形式放入本版。
+
+## Historical full 8.x documentation
+
+The following describes the preserved full 8.x version, not the reduced 9.0.0 diagnostic runtime. See [the diagnostic guide](REVIEW-TEST-GUIDE.md) for the current build.
+
 Sync notes and attachments between Obsidian vaults on Windows, Android, iPhone, and iPad using incremental ZIP packages. Review incoming changes before writing to the receiving vault. Share access to restricted notes with selected devices.
 
 Vault Relay is free to use. You can transfer ZIPs through the Baidu Netdisk website or app, or move them yourself. There is no Vault Relay account, relay server, Baidu API key, or paid Baidu membership requirement.
