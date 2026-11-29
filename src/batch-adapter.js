@@ -1,4 +1,4 @@
-// 9.2.0 experiment assembly. Unchanged native algorithms: original-batch.js.
+// 9.3.0 experiment assembly. Unchanged native algorithms: original-batch.js.
 // Direct native content ZIPs isolate engines from 9.1 public-info/envelope/discovery additions.
 const BatchRuntime=(()=>{
   const B=OriginalBatch,OBS=require('obsidian'),ROOT='VaultRelay-Transfer';
@@ -37,7 +37,8 @@ const BatchRuntime=(()=>{
         const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
         state={schema:2,groupId:GROUP,deviceId:'vr-'+id,known:{},seq:0,messageSeq:0,syncEnabled:false};
       }
-      const core=OBS.Platform.isDesktopApp?B.desktop():B.mobile(),persist=()=>this.persistTransport();
+      if(!OBS.Platform.isDesktopApp)throw Error('9.3.0 新增引擎仅供 Windows 测试，移动端请使用三个基准命令');
+      const core=B.desktop(),persist=()=>this.persistTransport();
       let engine;
       if(OBS.Platform.isDesktopApp){
         const base=this.app.vault.adapter.getBasePath?.()||this.app.vault.adapter.basePath;
@@ -47,7 +48,7 @@ const BatchRuntime=(()=>{
         state.shareRoot=path.join(base,...dir.split('/'));
         engine=new core.V2Engine({vaultPath:base,state,zip:Zip,persist});engine.vault=this.app.vault;
         for(const child of ['content','info','ack'])await OriginalContent.folders(this.app.vault,this.coreRoot()+'/'+child);
-      }else engine=new core.MobileEngine({vault:this.app.vault,adapter:this.app.vault.adapter,state,zip:Zip,persist});
+      }
       engine.v70PrivatePaths=()=>this.excluded();engine.v70Blocks=p=>this.excluded().has(normalize(p));
       engine.vrLocalPrivacyDeletion=(p,known)=>!!known?.versionId&&Object.values(this.data.vrLocalDeletedVersions||{}).some(table=>table?.[p]===known.versionId);
       this.engine=engine;this.data[KEY]=state;await this.persistTransport();return engine;
@@ -57,11 +58,10 @@ const BatchRuntime=(()=>{
       const e=await this.activateNativeEngine();if(!paths.length)throw Error('请选择文件');
       if(paths.some(p=>e.v70Blocks(p)))throw Error('隐私范围已变化，请重新预览');
       if(!deletions&&preview.ready.some(row=>paths.includes(row.path)&&row.size===0))throw Error('原版读取器不支持空文件；空笔记沿用基准命令');
-      const result=e.safeUpload?await e.safeUpload({selectedPaths:paths,expectedFingerprint:preview.fingerprint,onlyDeletions:deletions,allowDeletes:deletions}):
-        await e.safeExport(preview,{allowInitial:true,selectedPaths:paths,onlyDeletions:deletions,allowDeletes:deletions});
-      const names=e.safeUpload?result.packages||[]:(result.files||[]).map(row=>row.name),files=[];
+      const result=await e.safeUpload({selectedPaths:paths,expectedFingerprint:preview.fingerprint,onlyDeletions:deletions,allowDeletes:deletions});
+      const names=result.packages||[],files=[];
       for(const name of names){
-        const source=e.safeUpload?this.coreRoot()+'/content/'+name:ROOT+'/outbox/'+name;
+        const source=this.coreRoot()+'/content/'+name;
         const bytes=raw(await this.app.vault.adapter.readBinary(source));
         await this.inspect(bytes,name);
         await this.writeInternal(this.coreRoot()+'/content/'+name,bytes);
@@ -71,7 +71,10 @@ const BatchRuntime=(()=>{
     }
     async inspect(bytes,name){
       bytes=raw(bytes);
-      const pack=await B.mobile().MobileEngine.prototype.checkedPack.call({state:{groupId:GROUP},zip:Zip},bytes,{filename:name});
+      const parts=/^\d{8}T\d{9}Z__(vr-[a-z0-9]{16,64})__(\d{6,12})__([a-f0-9]{8})\.zip$/.exec(name||'');
+      if(!parts)throw Error('请选择原版内容 ZIP，保留原文件名');
+      const pack=await OriginalContent.read(bytes,GROUP);
+      if(parts[1]!==pack.manifest.originDeviceId||Number(parts[2])!==pack.manifest.originSeq||parts[3]!==pack.manifest.packId.slice(0,8))throw Error('文件名与内容清单不一致');
       for(const v of pack.manifest.entries)B.assertContent(this.app.vault,v.path);
       return {bytes,name,pack};
     }
@@ -84,9 +87,9 @@ const BatchRuntime=(()=>{
       const e=await this.activateNativeEngine(),selected=new Set(selectedPaths);
       if(!selected.size||selected.size!==selectedPaths.length||[...selected].some(p=>!plan.items.some(row=>row.path===p)))throw Error('选择无效，请刷新');
       if([...selected].some(p=>e.v70Blocks(p)))throw Error('隐私范围已变化，请重新预览');
-      const restrict=value=>{const items=value.items.filter(row=>selected.has(row.path));return {...value,items,signature:B.planSignature({items})};};
+      const restrict=value=>{const items=value.items.filter(row=>selected.has(row.path));return {...value,items};};
       const original=e.latestPlan;e.latestPlan=async()=>restrict(await original.call(e));
-      try{return e.applyPlan?await e.applyPlan(restrict(plan),{allowDeletes}):await e.safeApply(restrict(plan),{allowDeletes});}
+      try{return await e.applyPlan(restrict(plan),{allowDeletes});}
       finally{e.latestPlan=original;}
     }
   }
@@ -121,8 +124,8 @@ const BatchRuntime=(()=>{
       if(file.size>64*1024*1024)throw Error('ZIP 超过大小限制');
       const plan=await progress(p,'正在校验普通内容包',async()=>p.stage(await p.inspect(await file.arrayBuffer(),file.name)));showPlan(p,plan);
     }catch(e){new OBS.Notice(e.message,7000);}});document.body.appendChild(input);input.click();}
-  async function open(p){const m=dialog(p,'Vault Relay Mix 9.2.0 · 文件引擎拆分排查'),c=m.contentEl;
-    c.createEl('p',{text:'仅在测试库使用。新增入口直接交换原版内容 ZIP，使用独立实验状态；实际群组和公共设置不登记、不切换。基准三个命令保留。'});
+  async function open(p){if(!OBS.Platform.isDesktopApp)throw Error('本轮新增入口仅供 Windows 测试；手机和平板沿用三个基准命令');const m=dialog(p,'Vault Relay Mix 9.3.0 · Windows 引擎拆分排查'),c=m.contentEl;
+    c.createEl('p',{text:'仅在 Windows 测试库使用。本轮只加入 Windows 原引擎，移出完整移动端引擎；原生内容 ZIP 和隔离实验状态沿用 9.2.0。真实群组和原设置保留。基准三个命令保持。'});
     button(c,'选择原版内容 ZIP',()=>pick(p));
     button(c,'普通增量上传预览',async()=>{const preview=await progress(p,'正在读取本机最新状态',()=>p.previewExport());
       const n=dialog(p,'选择本次导出的普通文件'),rows=list(n.contentEl,preview.ready.map(r=>({...r,name:r.path})));
@@ -136,6 +139,6 @@ const BatchRuntime=(()=>{
 })();
 const PassedBaselinePlugin=module.exports;
 module.exports=class VaultRelayEngineDiagnostic extends PassedBaselinePlugin{
-  async onload(){await super.onload();this.addCommand({id:'open-batch-diagnostic',name:'拆分排查：普通文件引擎',callback:()=>void BatchRuntime.open(this.batchContext()).catch(e=>new (require('obsidian').Notice)(e.message,7000))});}
+  async onload(){await super.onload();this.addCommand({id:'open-batch-diagnostic',name:'拆分排查：Windows 文件引擎',callback:()=>void BatchRuntime.open(this.batchContext()).catch(e=>new (require('obsidian').Notice)(e.message,7000))});}
   batchContext(){return this._batchContext ||= new BatchRuntime.Context(this);}
 };

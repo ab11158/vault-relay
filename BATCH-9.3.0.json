@@ -1,0 +1,45 @@
+{
+  "version": "9.3.0",
+  "date": "2026-11-30",
+  "baseline": {
+    "version": "9.0.0",
+    "commit": "dc8440ea13c5badff3a73374e8273f37ca1d2258",
+    "result": "User reported pass"
+  },
+  "failedComparison": {
+    "version": "9.2.0",
+    "commit": "7e1e21d045c176e6c319cc6e129d624fa3edc4e4",
+    "result": "User reported target self-overwrite Error"
+  },
+  "original": "8.7.5 @ 012634fc94dd4224ee7fe73a8c03bf2653a5d52e",
+  "included": [
+    "Unchanged complete Windows VRCore/VRMergeModule/VREngine",
+    "Original config/writer/physical guard, line diff and selection dependencies",
+    "Ordinary multi-file native content ZIP exchange, explicit preview/import/delete, isolated state"
+  ],
+  "removedFrom920": [
+    "Full new mobile VRMobileCore/VRMobileEngine",
+    "Mobile nativePlanSignature helper and mobile adapter execution"
+  ],
+  "baselineUnchanged": "All baseline runtime source/vendor files and three command bodies byte-identical; baseline mobile reader/signature/sync path retained",
+  "assemblyChanges": [
+    "Preflight reuses passed OriginalContent.read plus adapter filename-to-manifest validation; staged content uses unchanged Windows readPack/scanCatalog/applyPlan",
+    "Fourth entry guarded to Windows; removed mobile export/apply branching",
+    "Keep 9.2 experiment group, random identity and nativeEngineExperiment920 field; conservative saved-private-scope/backups exclusions unchanged"
+  ],
+  "limitations": [
+    "Not full product; no scan/shared registry/full conflict/private transport/cleanup UI",
+    "Windows engine retains backup/history/merge methods, not all branches exercised",
+    "New content path does not authenticate sender identity; signed baseline route retained",
+    "Changed composition/wiring means formal result does not prove a single root cause"
+  ],
+  "originalBlocks": 47,
+  "newOriginalBlocks": 12,
+  "hashes": {
+    "main.js": "2481fd668c53d59c2996dba413be85570b81f58e54e2f5208e6c4007c87c2263",
+    "manifest.json": "4484c7b5ae900abfea4a56d6b350024749529e27b57cd1a198f3ebd40083087f",
+    "src/original-batch.js": "1ff9f9f7c452df076c9d812ff6e2130f52ac4d19352273353820c7e078942a7c",
+    "src/batch-adapter.js": "9879ccb8395ad1d534aff451268b73950e8a71ea0ee102fbbab4a5c4dc40a492"
+  },
+  "validation": "PASS: reproducible build, syntax, exact 8.7.5 source comparison, unchanged baseline desktop/mobile-without-Node regressions, Windows multi-vault disk/host engine tests, invalid-name rejection and mobile entry no-mutation checks; physical Obsidian devices and formal scan pending"
+}

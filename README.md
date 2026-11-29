@@ -1,14 +1,16 @@
 # Vault Relay Mix
 
-**9.2.0 是拆分排查版，不是完整 8.x 同步流程。请在测试知识库中使用。**
+**9.3.0 是 Windows 引擎拆分排查版，请仅在测试库使用。**
 
-9.0.0 用户报告通过，9.1.0 用户报告再现目标红错。本版从通过基准只加入原 Windows/移动端文件引擎与普通增量状态，暂不接回 9.1 新增公共资料和下载扫描。基准三个命令保持，新增「拆分排查：普通文件引擎」，直接交换原版内容 ZIP，预览后确认导入；实际群组和旧同步数据保留，新增状态隔离保存。完整审核、冲突、隐私定向传输和历史界面仍未恢复。详见 [9.2.0 范围记录](RELEASE-9.2.0.md)。正式扫描结果待确认。
+9.0.0 用户报告通过，9.1.0 和 9.2.0 用户报告同一条解压覆盖插件文件红错。本轮从 9.0.0 的独立副本，只加入 9.2.0 新增部分中的 Windows 原引擎，移出完整移动端引擎。正式结果待确认。
 
-**下面的 8.x 功能与安装说明属于历史完整版本，本版操作以 [9.2.0 排查版说明](REVIEW-TEST-GUIDE.md) 为准。** 完整原版保留在 8.7.5 的发布附件与源码提交中；9.0.0、9.1.0 保留对照，未加入部分不以注释藏入本版。
+保留基准三个命令，第四命令「拆分排查：Windows 文件引擎」执行原 Windows 文件引擎的普通内容 ZIP 预览和确认导入。本版不含 9.2.0 新增的完整移动端引擎；手机和平板仍可使用三个基准命令。真实设置保留，实验状态沿用 9.2.0 独立字段。完整控制台、扫描、公共资料登记、受限传输及完整冲突/历史界面尚未恢复。
+
+以 [当前测试说明](REVIEW-TEST-GUIDE.md) 和 [9.3.0 范围记录](RELEASE-9.3.0.md) 为准。正式扫描结果待确认。以下 8.x 文档仅对应历史完整版本，不能作为本精简版本的功能说明。
 
 ## Historical full 8.x documentation
 
-The following describes the preserved full 8.x version, not the reduced 9.2.0 diagnostic runtime. See [the diagnostic guide](REVIEW-TEST-GUIDE.md) for the current build.
+The following describes the preserved full 8.x version, not the reduced 9.3.0 diagnostic runtime. See [the diagnostic guide](REVIEW-TEST-GUIDE.md) for the current build.
 
 Sync notes and attachments between Obsidian vaults on Windows, Android, iPhone, and iPad using incremental ZIP packages. Review incoming changes before writing to the receiving vault. Share access to restricted notes with selected devices.
 

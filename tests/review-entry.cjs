@@ -13,7 +13,7 @@ module.exports = async ({host, picked, first, NOTE}) => {
   assert.equal(record.version, '9.0.0');
   assert.equal(manifest.id, 'vault-relay-mix');
   assert.equal(manifest.name, 'Vault Relay Mix');
-  assert.equal(manifest.version, '9.2.0');
+  assert.equal(manifest.version, '9.3.0');
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
   assert.equal(versions[manifest.version], manifest.minAppVersion);
   assert.equal(manifest.isDesktopOnly, false);
@@ -74,5 +74,5 @@ module.exports = async ({host, picked, first, NOTE}) => {
   assert.equal(JSON.stringify(store.value), saved);
   assert.equal(store.saves.length, saves, 'rejected plugin destinations must not update sync metadata');
   reloaded.plugin.cleanup();
-  console.log('PASS existing entry: preserved baseline source and three commands, 9.2.0 batch entry, local settings and plugin-directory guards');
+  console.log('PASS existing entry: preserved baseline source and three commands, 9.3.0 batch entry, local settings and plugin-directory guards');
 };

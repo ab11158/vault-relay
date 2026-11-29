@@ -317,20 +317,6 @@
       "extractedFile": "src/original-batch.js"
     },
     {
-      "id": "batch_VRMobileCore",
-      "startLine": 6693,
-      "endLine": 6835,
-      "sha256": "bd00de22028cfdf4938d8d4535f895cecca6fb0e2a731209729bb0be387a215f",
-      "extractedFile": "src/original-batch.js"
-    },
-    {
-      "id": "batch_VRMobileEngine",
-      "startLine": 6836,
-      "endLine": 7420,
-      "sha256": "413089dca87c2b6d4f0f6a719ed47644809bc223d136a8a905b89e1b0c036f05",
-      "extractedFile": "src/original-batch.js"
-    },
-    {
       "id": "batch_physical",
       "startLine": 14482,
       "endLine": 14490,
@@ -342,13 +328,6 @@
       "startLine": 12410,
       "endLine": 12421,
       "sha256": "5d83f2f5e87a5a54f246cf840b1191cc4c03aa88caa7374b53eb87a56c79f004",
-      "extractedFile": "src/original-batch.js"
-    },
-    {
-      "id": "batch_nativePlanSignature",
-      "startLine": 6846,
-      "endLine": 6846,
-      "sha256": "b7c3304ffdb6d917af3bff21241bf15265bd3f78f1760f3f11be7acd02c0c89f",
       "extractedFile": "src/original-batch.js"
     }
   ]

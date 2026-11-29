@@ -67,24 +67,28 @@ async function stage(h,p){return h.p.stage(await h.p.inspect(p.bytes,p.name));}
 (async()=>{
   global.document={body:new Element('body'),createElement:tag=>new Element(tag)};global.window={confirm:()=>true};
   const original={groupId:'vg-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',deviceId:'vr-aaaaaaaaaaaaaaaa',v2:{groupId:'vg-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',deviceId:'vr-aaaaaaaaaaaaaaaa',known:{'Old.md':{versionId:'keep'}}},v71Devices:{keep:[]},v70DeviceTrust:{keep:{peers:{}}},cloudDirectoryTarget:{path:'/Keep/Upload'},downloadDirectoryTarget:{path:'/Keep/Download'},other:{nested:true}};
-  const a=await host(Windows,original),b=await host(Android,original),c=await host(IOS,original);
+  const a=await host(Windows,original),b=await host(Windows,original),c=await host(Windows,original);
   await a.write('Notes/A.md','first Windows note\n');await a.write('Notes/B.md','second Windows note\n');
   const packet=await generate(a,['Notes/A.md','Notes/B.md']);
   const zip=await Windows.Zip.loadAsync(packet.bytes);assert(zip.file('vaultrelay-content.json'));assert(!zip.file('vaultrelay-package.json'));
   assert(!zip.file('sync-inventory.json'),'new engine path must not silently restore public inventory writer');
   const before=JSON.stringify(b.p.data);await b.p.inspect(packet.bytes,packet.name);assert.equal(JSON.stringify(b.p.data),before);
+  const wrongName=packet.name.replace(/__(\d{6,12})__/,(_,seq)=>'__'+String(Number(seq)+1).padStart(seq.length,'0')+'__');
+  await assert.rejects(b.p.inspect(packet.bytes,wrongName),/文件名与内容/);
+  await assert.rejects(b.p.inspect(packet.bytes,'renamed.zip'),/原文件名/);
+  assert.equal(JSON.stringify(b.p.data),before,'invalid filename must not change state');
   let plan=await stage(b,packet);assert.equal(plan.counts.create,2);assert(!fs.existsSync(b.abs('Notes/A.md')));
   let result=await b.p.confirmImport(plan,{selectedPaths:['Notes/A.md']});assert.deepEqual(result.errors,[]);assert.equal(fs.readFileSync(b.abs('Notes/A.md'),'utf8'),'first Windows note\n');assert(!fs.existsSync(b.abs('Notes/B.md')));
   plan=await b.p.engine.latestPlan();await b.p.confirmImport(plan);assert.equal(fs.readFileSync(b.abs('Notes/B.md'),'utf8'),'second Windows note\n');
   await c.p.confirmImport(await stage(c,packet));assert.equal(fs.readFileSync(c.abs('Notes/A.md'),'utf8'),'first Windows note\n');
-  console.log('PASS unchanged Windows engine exports and Android/iOS engine simulations import multiple files with explicit selection');
-  await b.write('Notes/A.md','Android updated note\n');const reply=await generate(b,['Notes/A.md']);plan=await stage(a,reply);
-  assert.equal(plan.items.find(r=>r.path==='Notes/A.md').status,'safe-update');result=await a.p.confirmImport(plan);assert.deepEqual(result.errors,[]);assert.equal(fs.readFileSync(a.abs('Notes/A.md'),'utf8'),'Android updated note\n');
+  console.log('PASS unchanged Windows engine multi-file exchange across three isolated test vaults with explicit selection');
+  await b.write('Notes/A.md','Windows receiver updated note\n');const reply=await generate(b,['Notes/A.md']);plan=await stage(a,reply);
+  assert.equal(plan.items.find(r=>r.path==='Notes/A.md').status,'safe-update');result=await a.p.confirmImport(plan);assert.deepEqual(result.errors,[]);assert.equal(fs.readFileSync(a.abs('Notes/A.md'),'utf8'),'Windows receiver updated note\n');
   await a.write('Notes/A.md','Windows third note\n');const third=await generate(a,['Notes/A.md']);plan=await stage(b,third);await b.write('Notes/A.md','local edit after preview\n');
   await assert.rejects(b.p.confirmImport(plan),/变化|stale/i);assert.equal(fs.readFileSync(b.abs('Notes/A.md'),'utf8'),'local edit after preview\n');
   b.p=await b.restart();await b.p.activateNativeEngine();assert(b.p.engine.state.known['Notes/A.md']);
   for(const h of [a,b,c])for(const [key,value]of Object.entries(original))assert.deepEqual(h.p.data[key],value,'real setting must survive: '+key);
-  console.log('PASS mobile return update, stale-plan guard, restart and isolated state preserve real group/device/known/directory settings');
+  console.log('PASS Windows return update, stale-plan guard, restart and isolated state preserve real group/device/known/directory settings');
   // Preserve private notes, associated attachments, retained assets and local-only backups across all actual scopes.
   await a.write('Private.md','secret');await a.write('Assets/private.png','private image');await a.write('Assets/retained.png','retained image');await a.write('Old（本机备份）.md','backup');
   a.p.data.v70PrivateNotes={oldScope:{notes:['Private.md'],attachments:[],retainedAttachments:['Assets/retained.png']}};
@@ -98,10 +102,10 @@ async function stage(h,p){return h.p.stage(await h.p.inspect(p.bytes,p.name));}
   const d=await host(Windows);await d.p.confirmImport(await stage(d,packet));await fs.promises.unlink(a.abs('Notes/B.md'));
   const deletion=await generate(a,['Notes/B.md'],true);plan=await stage(d,deletion);assert(plan.items.some(r=>r.path==='Notes/B.md'&&r.status==='delete-review'));
   await d.p.confirmImport(plan,{selectedPaths:['Notes/B.md']});assert(fs.existsSync(d.abs('Notes/B.md')));await d.p.confirmImport(plan,{selectedPaths:['Notes/B.md'],allowDeletes:true});assert(!fs.existsSync(d.abs('Notes/B.md')));
-  // Also exercise the mobile deletion path with a fresh receiver.
-  const e=await host(Android);await e.p.confirmImport(await stage(e,packet));const mp=await stage(e,deletion);await e.p.confirmImport(mp,{selectedPaths:['Notes/B.md'],allowDeletes:true});assert(!fs.existsSync(e.abs('Notes/B.md')));
+  // Repeat the explicit deletion on a fresh Windows receiver.
+  const e=await host(Windows);await e.p.confirmImport(await stage(e,packet));const mp=await stage(e,deletion);await e.p.confirmImport(mp,{selectedPaths:['Notes/B.md'],allowDeletes:true});assert(!fs.existsSync(e.abs('Notes/B.md')));
   for(const h of [a,b,c,d,e])assert(!h.files().some(f=>/ack-[^/]+\.json$/i.test(f.path)));
-  console.log('PASS damaged/group-mismatched packets rejected, duplicate safe staging, explicit desktop/mobile deletions and no standalone ACK');
+  console.log('PASS damaged/group-mismatched packets rejected, duplicate safe staging, explicit Windows deletions and no standalone ACK');
   // Config-dir attacks are blocked before staging even if a valid ZIP embeds a matching payload.
   a.p.app.vault.configDir='CustomConfig';await a.write('CustomConfig/plugins/vault-relay-mix/main.js','keep installed plugin');
   await assert.rejects(a.p.engine.writeImported('CustomConfig/plugins/vault-relay-mix/main.js',Buffer.from('bad'),null),/配置目录/);assert.equal(fs.readFileSync(a.abs('CustomConfig/plugins/vault-relay-mix/main.js'),'utf8'),'keep installed plugin');
@@ -113,6 +117,11 @@ async function stage(h,p){return h.p.stage(await h.p.inspect(p.bytes,p.name));}
   const beforeSaves=a.saves();await button(container,'A.md').click();await button(container,'C.md').click({shiftKey:true});assert.equal(rows.selected().length,3);await button(container,'反选').click();assert.equal(rows.selected().length,0);await button(container,'全选').click();await button(container,'时间排序').click();assert.equal(rows.selected().length,3);assert.equal(a.saves(),beforeSaves);assert.equal(container.all('details').length,3);
   assert(!Object.getOwnPropertyNames(Windows.R.Context.prototype).some(n=>/scan|joinGroup|createGroup|remember/.test(n)));
   console.log('PASS progress, all/invert/Shift/sort/folded per-file UI and no scan/group-registration entry');
-  fs.writeFileSync(path.join(temp,'results.json'),JSON.stringify({status:'PASS',version:'9.2.0',scope:'real isolated Windows files, Android/iOS engine host simulations; no physical-device verification'},null,2));
-  console.log('PASS 9.2.0 engine half-batch: '+temp);
+  fs.writeFileSync(path.join(temp,'results.json'),JSON.stringify({status:'PASS',version:'9.3.0',scope:'isolated Windows disk and vault-host simulations; baseline mobile tests separate; no new full mobile engine'},null,2));
+  const phone=await host(Android),tablet=await host(IOS);
+  for(const h of [phone,tablet]){const before=JSON.stringify(h.p.data);await assert.rejects(h.p.activateNativeEngine(),/Windows/);await assert.rejects(h.type.R.open(h.p),/Windows/);assert.equal(JSON.stringify(h.p.data),before);assert.equal(h.files().length,0);}
+  assert.equal(Windows.B.mobile,undefined);assert.equal(Windows.B.planSignature,undefined);
+  assert(!/VRMobileCore|VRMobileEngine|nativePlanSignature/.test(fs.readFileSync(path.join(root,'src/original-batch.js'),'utf8')));
+  console.log('PASS mobile new engine entry refuses without disk/state changes; full mobile engine absent');
+  console.log('PASS 9.3.0 Windows engine split: '+temp);
 })().catch(error=>{console.error(error);process.exitCode=1;});

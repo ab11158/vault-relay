@@ -1,9 +1,9 @@
 {
   "id": "vault-relay-mix",
   "name": "Vault Relay Mix",
-  "version": "9.2.0",
+  "version": "9.3.0",
   "minAppVersion": "1.5.0",
-  "description": "Diagnostic split: original desktop/mobile file engines and ordinary content ZIP state; not the full sync workflow.",
+  "description": "Diagnostic split: unchanged Windows file engine and ordinary content ZIP state; not the full sync workflow.",
   "author": "Vault Relay",
   "authorUrl": "https://github.com/ab11158",
   "isDesktopOnly": false,
