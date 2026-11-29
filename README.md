@@ -1,16 +1,14 @@
 # Vault Relay Mix
 
-**9.1.0 是分批排查版，不是完整 8.x 同步流程。请在测试知识库中使用。**
+**9.2.0 是拆分排查版，不是完整 8.x 同步流程。请在测试知识库中使用。**
 
-在用户报告已通过正式扫描的 9.0.0 基准上，本版一次加入原版 Windows/移动文件引擎、普通增量与同步状态、群组设备公共资料、下载目录扫描。原始代码按来源与校验值记录在 `ORIGINAL-SYNC-SOURCE.json`，实验装配单独保存在 `src/batch-adapter.js`。
+9.0.0 用户报告通过，9.1.0 用户报告再现目标红错。本版从通过基准只加入原 Windows/移动端文件引擎与普通增量状态，暂不接回 9.1 新增公共资料和下载扫描。基准三个命令保持，新增「拆分排查：普通文件引擎」，直接交换原版内容 ZIP，预览后确认导入；实际群组和旧同步数据保留，新增状态隔离保存。完整审核、冲突、隐私定向传输和历史界面仍未恢复。详见 [9.2.0 范围记录](RELEASE-9.2.0.md)。正式扫描结果待确认。
 
-命令面板运行「批量排查：打开同步与扫描」。本批可以明确创建/加入群组，生成普通多文件增量，轻量/全盘查找、选择外部 ZIP、登记随包公共资料，并在单独确认后调用原版普通导入引擎。现有隐私规则、本机备份排除与配置目录保护保留；完整冲突审核、定向加密发送、处理后自删、历史恢复和完整控制台尚未接回。原 9.0.0 三个实验命令与空笔记路线保留。
-
-**下面的 8.x 功能与安装说明属于历史完整版本，本版操作以 [9.1.0 排查版说明](REVIEW-TEST-GUIDE.md) 为准。** 完整 8.7.5 与通过基准 9.0.0 均保留。尚未接回的原代码保存在完整版本；个别随引擎整体进入的历史/加密辅助属于依赖范围，不代表其完整功能已恢复或已验证。
+**下面的 8.x 功能与安装说明属于历史完整版本，本版操作以 [9.2.0 排查版说明](REVIEW-TEST-GUIDE.md) 为准。** 完整原版保留在 8.7.5 的发布附件与源码提交中；9.0.0、9.1.0 保留对照，未加入部分不以注释藏入本版。
 
 ## Historical full 8.x documentation
 
-The following describes the preserved full 8.x version, not the reduced 9.1.0 diagnostic runtime. See [the diagnostic guide](REVIEW-TEST-GUIDE.md) for the current build.
+The following describes the preserved full 8.x version, not the reduced 9.2.0 diagnostic runtime. See [the diagnostic guide](REVIEW-TEST-GUIDE.md) for the current build.
 
 Sync notes and attachments between Obsidian vaults on Windows, Android, iPhone, and iPad using incremental ZIP packages. Review incoming changes before writing to the receiving vault. Share access to restricted notes with selected devices.
 

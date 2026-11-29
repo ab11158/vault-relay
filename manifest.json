@@ -1,9 +1,9 @@
 {
   "id": "vault-relay-mix",
   "name": "Vault Relay Mix",
-  "version": "9.1.0",
+  "version": "9.2.0",
   "minAppVersion": "1.5.0",
-  "description": "Diagnostic batch: original Windows/mobile engines, ordinary increments, shared settings and explicit download discovery. Full review UI is not restored yet.",
+  "description": "Diagnostic split: original desktop/mobile file engines and ordinary content ZIP state; not the full sync workflow.",
   "author": "Vault Relay",
   "authorUrl": "https://github.com/ab11158",
   "isDesktopOnly": false,
