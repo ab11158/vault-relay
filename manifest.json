@@ -1,0 +1,13 @@
+{
+  "id": "vault-relay-mix",
+  "name": "Vault Relay Mix",
+  "version": "8.7.5",
+  "minAppVersion": "1.5.0",
+  "description": "Preview experiment for transferring changes to one Markdown note.",
+  "author": "Vault Relay",
+  "authorUrl": "https://github.com/ab11158",
+  "isDesktopOnly": false,
+  "fundingUrl": {
+    "自愿赞助 Vault Relay": "https://afdian.com/a/ab11158"
+  }
+}
