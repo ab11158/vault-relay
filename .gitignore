@@ -8,3 +8,4 @@ VaultRelay-Transfer/
 .obsidian/
 node_modules/
 results/
+tests/.batch-*/

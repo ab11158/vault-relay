@@ -245,6 +245,475 @@
       "startLine": 6887,
       "endLine": 6917,
       "sha256": "1277ac7d6504cc7fc23f05da5af899b01785944e07a4fc2ddd32cccf75dd07dd"
+    },
+    {
+      "id": "batch_isObsidianConfigPath",
+      "startLine": 62,
+      "endLine": 68,
+      "sha256": "46aff543e20bb02603096888a72f8c627a3c0253fdecac40a215498cd0fe8fe9",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_assertVaultContentDestination",
+      "startLine": 69,
+      "endLine": 71,
+      "sha256": "dce8787ad77fe50fcca9f9471d79ef7e534d9197f8764e4285e330975b0343e9",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VR761Vault",
+      "startLine": 73,
+      "endLine": 114,
+      "sha256": "eda7537994373debbbdf89ec619cddca651ed41e9a48184efd425ea861833740",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VR_PACKAGE_MANIFEST",
+      "startLine": 131,
+      "endLine": 131,
+      "sha256": "f93502d93bf9d5a9d93c227b4961a684d71a22817de87547a4738558c2c51dd4",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VR_CONTENT_MANIFEST",
+      "startLine": 132,
+      "endLine": 132,
+      "sha256": "39db6b3cc66cdc398f6c9ec98dda98f2cc7161aac3ccc9485b1dcfa19141b12b",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VR_SEALED_MANIFEST",
+      "startLine": 133,
+      "endLine": 133,
+      "sha256": "0b1aeee7c37da77ec0b5f70d5802d095e4039beae12be9d85daa073435067b65",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VR_LEGACY_MANIFEST",
+      "startLine": 134,
+      "endLine": 134,
+      "sha256": "d75ba130b53c6d309212101c67a3098f10c0cbd1a4529c38a327581ed3c157f1",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VRRetiredZipError",
+      "startLine": 135,
+      "endLine": 137,
+      "sha256": "2df1085e75cb2e588751ad61d1926cfa04ad52a55845e74e057ac112d15f47c4",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VRRetiredAckError",
+      "startLine": 138,
+      "endLine": 140,
+      "sha256": "64f09243ea91a3ab6df56f17fcea6ce2917f6d9311c0915d0eb7303cec4a9b55",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VR_DOWNLOAD_BOX",
+      "startLine": 143,
+      "endLine": 143,
+      "sha256": "ba697a746324f4d1bb053e0f19f70ef342bb39156310104170b20730b19157ca",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VR527UI",
+      "startLine": 178,
+      "endLine": 299,
+      "sha256": "dc0961b74f654bd8e6d58ddd2410ea4f4da1fc866cf27665cecd1d90b4b932d2",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_bridgeTools",
+      "startLine": 566,
+      "endLine": 888,
+      "sha256": "d5225c7b812e563edd4e0d121c094ffa9ec69b0d4534570e48f14d5a34e63f70",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_vrLineDiff",
+      "startLine": 1999,
+      "endLine": 2011,
+      "sha256": "0e75c6f198e0fe3106e98c78cdd7af2f0458b0105efa1eeb7fe3ac6ded4b345c",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VRCore",
+      "startLine": 4151,
+      "endLine": 4311,
+      "sha256": "947c253b40337faed91fe3756312c9a08d25fa27ad7985ed79c5c999653bf232",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VRMergeModule",
+      "startLine": 4312,
+      "endLine": 4402,
+      "sha256": "0baeda4f2195b1543229cef266f92b75045f53ff6e33eb16c2eb560f34d4fc45",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VREngine",
+      "startLine": 4403,
+      "endLine": 5707,
+      "sha256": "5c54e9624bc39c8f28f9f177a3255a1c5564b273432b1c38c1fc01a8e774a67d",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VRMobileCore",
+      "startLine": 6693,
+      "endLine": 6835,
+      "sha256": "bd00de22028cfdf4938d8d4535f895cecca6fb0e2a731209729bb0be387a215f",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VRMobileEngine",
+      "startLine": 6836,
+      "endLine": 7420,
+      "sha256": "413089dca87c2b6d4f0f6a719ed47644809bc223d136a8a905b89e1b0c036f05",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VRLocalConflictBackup",
+      "startLine": 8203,
+      "endLine": 8255,
+      "sha256": "390cea71a539d845a0f4527d7a96997ad6ae794f48c6cef4e50486c8d174cf87",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VR70Privacy",
+      "startLine": 8257,
+      "endLine": 8474,
+      "sha256": "d94581d20fbaa17a7c84bcd4ff5ecfb0be2c3cf5590b811ee179321dba8f8eba",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VR70Sealed",
+      "startLine": 8476,
+      "endLine": 8860,
+      "sha256": "81373998adad39cb312d904bf327d04cd79838891d765c43aad4a6b5ddbaeafe",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VRSharedInfo",
+      "startLine": 16648,
+      "endLine": 16761,
+      "sha256": "7b8cc4842d20ff3a4e88896a9e9a52f6c8aa127cf4ea155082725c50984e10ec",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_createVaultComparison",
+      "startLine": 8021,
+      "endLine": 8187,
+      "sha256": "ec214c442fc785d4aab7a9ae897389b08b510c7f947317f4de8e2c0934878394",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_physicalAndSerialDependencies",
+      "startLine": 14476,
+      "endLine": 14504,
+      "sha256": "10cd4f207e3ad320964b18b08a99da626539d34a1dad536cdadb8204dfd3a787",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_inventoryBatchConstants",
+      "startLine": 16765,
+      "endLine": 16774,
+      "sha256": "a023e37a7e13ad7e1fab55a2245076a07d9c85eb5be3b32b2385a90d16dfdedd",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_labelPattern",
+      "startLine": 16859,
+      "endLine": 16859,
+      "sha256": "7348eeecf55419a1a1f9ded7549db4cf8f1f88b5681e1fdf0958db44aca5ce75",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_validLink",
+      "startLine": 16860,
+      "endLine": 16863,
+      "sha256": "8d7376569530433a9a66ccabb8d16af6d86a02088635f71df5ed7c815235a9bf",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_inspectInventory",
+      "startLine": 16864,
+      "endLine": 16887,
+      "sha256": "2ab7897095c8231057a131fde8814bd1cd182dfa4d6333737e6c03684174c155",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_writeEnvelope",
+      "startLine": 16888,
+      "endLine": 16931,
+      "sha256": "20d66f6f1686d25b77fcf0f6703790142d54272dabfb92c1f92ffdeaa4c01b87",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_indexVersionSources",
+      "startLine": 16932,
+      "endLine": 16964,
+      "sha256": "2a43e59c6beade7198c833ac0d7c78dc45cabe83a11f87c6df9a9de902b6fc53",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_packageEvidence",
+      "startLine": 16965,
+      "endLine": 16977,
+      "sha256": "2abf64e851be1dd9669d9c91abaa48e95d6920f8086219efc45b83450b73ece1",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_outgoingReceipts",
+      "startLine": 16978,
+      "endLine": 16995,
+      "sha256": "b0f0acd370cf9ad10803d0088c63c1af16e6f046c98d3e0b01b5b98936a2091c",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_readReceipts",
+      "startLine": 16996,
+      "endLine": 17012,
+      "sha256": "70f401a3eb4a3a011241274c34400f9364d26914fbc976205917ea4c1221fbd5",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_recordReceipt",
+      "startLine": 17013,
+      "endLine": 17019,
+      "sha256": "bbbb941d450a66f3c39172057a09a85f745ac6d81812147d65d8d69d34d5d111",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_saveReceipt",
+      "startLine": 17020,
+      "endLine": 17062,
+      "sha256": "96188e3b9e94d0e4b71747165bc3034b4453fec16ede7579128f52a0c867de73",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_classify",
+      "startLine": 16789,
+      "endLine": 16816,
+      "sha256": "73ce7fc2d2b168256529d75b063129c294adf8af67f0010b47e3396245befa02",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_isEarlier",
+      "startLine": 16775,
+      "endLine": 16788,
+      "sha256": "65ae80a5253e43d9566498cd6e3dce220b323bead48a0e413df76912993b8bf3",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_discovery_isWithin",
+      "startLine": 302,
+      "endLine": 305,
+      "sha256": "aafc77e3f3f8f9e77b6728d844ee919540331f789d0eb915e32a9f178ad97d62",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_discovery_managedTransferPath",
+      "startLine": 306,
+      "endLine": 306,
+      "sha256": "7ab1f4a1396d5aaa50fa102b92e8d04b7c3227cb116d4412413a3547e4986314",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_discovery_outgoingTransferPath",
+      "startLine": 307,
+      "endLine": 307,
+      "sha256": "0c2f5a4ae8bb4a850591707ccb5cee28b0ecfc54192321446c41dea4874767aa",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_discovery_Discovery",
+      "startLine": 308,
+      "endLine": 374,
+      "sha256": "29a62836b409296874b8f10038e74f63c54dc8a54b63ff884a253fdf02598fd3",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_discovery_execFile",
+      "startLine": 375,
+      "endLine": 375,
+      "sha256": "039b434f497dabcb2b1bab71f8136aaa3661d3c8caa6236d400afc78089b4e42",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_discovery_isBaiduBatch",
+      "startLine": 376,
+      "endLine": 376,
+      "sha256": "5636d7e1be7d1fedaf38059554b0ed6119b4f8d266ddf4134c4b14f04c0f4730",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_discovery_downloadRoots",
+      "startLine": 377,
+      "endLine": 380,
+      "sha256": "4354fd1fc069055ce28944612ef62619dd0b5b7ed495382b589c018ee2539efa",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_discovery_localRoots",
+      "startLine": 381,
+      "endLine": 386,
+      "sha256": "ccf698de082c643d1c1220637bdb5aad5b3e03e8a5dfa70ed05db89fae1ace53",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_v5213GetDiscovery",
+      "startLine": 403,
+      "endLine": 413,
+      "sha256": "39ba961298c4ff2d88913bc6b029ce1d24aca02a421ee9742d10fefb73e564de",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_v615CollectDesktopDownloads",
+      "startLine": 428,
+      "endLine": 467,
+      "sha256": "d87b28e5491cb6586c59531e297290eb0db0686cddba548e1474072d7c7853a5",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_normalizeMobileSourcePath",
+      "startLine": 10037,
+      "endLine": 10052,
+      "sha256": "c8f0a17826ac1c3b84f7e2d1d33962367ef9234e9d9a070a0c0378a06011f75e",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_setMobileSourcePath",
+      "startLine": 10053,
+      "endLine": 10061,
+      "sha256": "c5b8e9e1a45fd2118a3f0165d915e4a63b7deaf264b8226ab9e89ec1414fd945",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_mobileCapacitorFilesystem",
+      "startLine": 10259,
+      "endLine": 10265,
+      "sha256": "fcfc8244927bdb613b99ac5f80ba7beba44d823ecd31ad4f0fc49f2149e0e97e",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_mobileCapPathOptions",
+      "startLine": 10266,
+      "endLine": 10279,
+      "sha256": "d0b68ba806ccc1779c7a496368c0aad5b197eb6e2d9e4ceab73598a7256abafa",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_mobileCapCall",
+      "startLine": 10280,
+      "endLine": 10289,
+      "sha256": "e03fe4c46facb9a0e2472d66df10ff0522357fa726524becc947e7f3bc3c9ca0",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_mobileCapTry",
+      "startLine": 10290,
+      "endLine": 10300,
+      "sha256": "63cf30753a29a0b2e0f0b5644efa1bae853612100b402507d3abccb6af1ce750",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_mobileCapStat",
+      "startLine": 10301,
+      "endLine": 10309,
+      "sha256": "7e681d505c5496ac10408b3862914467c36b563dc9b1e49f2a36b47bde20a447",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_mobileCapRead",
+      "startLine": 10310,
+      "endLine": 10344,
+      "sha256": "f08e2ab416f4af2c25740a88b7bb7b37ae9b8549c5eb09a8f1e7eee6dbc46f1e",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_getMobileDownloadEntries",
+      "startLine": 10345,
+      "endLine": 10427,
+      "sha256": "c9531882278c9e60815f1a08cc18059b20f6d8d4e18b915417c1e32d4c682f25",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_readMobileDownloadEntry",
+      "startLine": 10428,
+      "endLine": 10441,
+      "sha256": "43f435aadd1793d0feaa23d378064f2167cf6941d2e19c508a9b27781d8a0bb7",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_mobileDownloadLooksLikeExchange",
+      "startLine": 10442,
+      "endLine": 10444,
+      "sha256": "2adcafab00d42f60af2bc04361348e5382653da2c7e8d4ea2e166ca544b4de6d",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_scanMobileDownloadSource",
+      "startLine": 10445,
+      "endLine": 10770,
+      "sha256": "206dc91db89441adda9af251d000de7e43273ad5fbe5936e44fa3a36a3292636",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_scanIosVaultDownloads",
+      "startLine": 10928,
+      "endLine": 11009,
+      "sha256": "b7e0e3bcfb6c8be92e86d9ea475b7b88c90021a2b475d5e256539571c6a8171e",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_createGroup",
+      "startLine": 11213,
+      "endLine": 11223,
+      "sha256": "fca6f71a2bdc809d7636099585bd05f3d3afd6cfed3f0968bd4e64494b012f7f",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_joinGroup",
+      "startLine": 11224,
+      "endLine": 11234,
+      "sha256": "5521885195d35b1f00102867886cc97f9942a1149c19b4201d1407c9f6dac1ed",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_updateSetting",
+      "startLine": 11332,
+      "endLine": 11397,
+      "sha256": "2304a550829e2f46644b41074b7debb9c5083c41cca87cf27b779c2b378d3e14",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_VR5218ScanRank",
+      "startLine": 13923,
+      "endLine": 13955,
+      "sha256": "a6579f5c085d2d9203868d2fe70b0e88bba3e1ee30a1b9bf1dad22e199ad9905",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_listSelection",
+      "startLine": 12410,
+      "endLine": 12421,
+      "sha256": "5d83f2f5e87a5a54f246cf840b1191cc4c03aa88caa7374b53eb87a56c79f004",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_deviceManagement",
+      "startLine": 18600,
+      "endLine": 18741,
+      "sha256": "ff29aa34f998255a52e7789208f46c64cbce4e4d9119758b226c985d93d42f22",
+      "extractedFile": "src/original-batch.js"
+    },
+    {
+      "id": "batch_nativePlanSignature",
+      "startLine": 6846,
+      "endLine": 6846,
+      "sha256": "b7c3304ffdb6d917af3bff21241bf15265bd3f78f1760f3f11be7acd02c0c89f",
+      "extractedFile": "src/original-batch.js"
     }
   ]
 }

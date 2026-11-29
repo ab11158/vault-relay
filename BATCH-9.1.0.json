@@ -1,0 +1,58 @@
+{
+  "version": "9.1.0",
+  "date": "2026-11-30",
+  "status": "Local checks passed; formal scan and physical devices pending",
+  "baseline": {
+    "version": "9.0.0",
+    "commit": "dc8440ea13c5badff3a73374e8273f37ca1d2258",
+    "sha256": "3daf8e8c289e1da4a74d73b84b6f6075b8eeca974b52a46240db84a275f252a9",
+    "result": "User reported formal pass"
+  },
+  "preservedFullVersion": {
+    "version": "8.7.5",
+    "commit": "012634fc94dd4224ee7fe73a8c03bf2653a5d52e",
+    "normalizedSourceSha256": "72e41774a3c011b74891b0b3fb37d59d54184209b9f2ad2a86547a41559cb699"
+  },
+  "originalBlocks": 102,
+  "newOriginalBlocks": 67,
+  "ranges": [
+    "Windows native filesystem and vault writer",
+    "ordinary content and persisted version state",
+    "real shared group/device/directory state and device management",
+    "explicit desktop/mobile directory discovery and download selection"
+  ],
+  "dependencies": [
+    "privacy exclusion and retained attachments",
+    "public identity/signature and encryption helpers",
+    "original merge and history methods co-located inside engines; no full workflow exposed",
+    "inventory writer and receipt registration"
+  ],
+  "wiring": "src/batch-adapter.js; original algorithms in src/original-batch.js; unchanged baseline units and commands retained",
+  "notRestored": [
+    "full original review and conflict resolution UI",
+    "directed encrypted note upload",
+    "source collection move and post-confirmation cleanup",
+    "history recovery workflow",
+    "full original console and startup assembly"
+  ],
+  "verified": [
+    "reproducible build and source hashes",
+    "baseline desktop/mobile-without-Node regressions",
+    "isolated Windows/Android/iOS transfer and ordinary apply",
+    "group bootstrap and directory fill without replacing local identity",
+    "privacy and local backup exclusion",
+    "stale plan and malformed payload guards",
+    "explicit deletion opt-in",
+    "light/full download discovery including deep Baidu/test3 and excluding outgoing",
+    "device trust/unbind/delete",
+    "selection sorting Shift folding and progress"
+  ],
+  "runtimeSha256": "a69ec8376af8161a7c5ff2c631b947da9a060b39442e9a6de1a1d65f4f78545e",
+  "manifestSha256": "4ab3c3f560f857e09e3f0312913989ad511af047a9740201f8ceffd4a824161f",
+  "files": {
+    "src/original-batch.js": "2928538197f4e5a815046f7136d14ca53da33e292eb3f2e8e29b70176d06e424",
+    "src/batch-adapter.js": "273c0286993e2356717e7f2daf97c3fbeff6a831b9c91183520f81a5c0f0e7f8",
+    "scripts/build.cjs": "04ddaeadc715d7737c9128ff305715cbb1005d621eb4b3ed0ebf6e76d945fe95",
+    "ORIGINAL-SYNC-SOURCE.json": "14a8b1d9a54d6520056df2a9cb07d19f5cd84fe240c4575af8df2b6a52d94a6a"
+  }
+}
