@@ -128,6 +128,13 @@ const VR761Upload=(()=>{
 })();
 const privateZipPath=/^private\/[a-f0-9]{32}\.zip$/;
 const isPrivateZip=path=>path==='private/sealed.zip'||privateZipPath.test(path);
+const VR_PACKAGE_MANIFEST='vaultrelay-package.json';
+const VR_CONTENT_MANIFEST='vaultrelay-content.json';
+const VR_SEALED_MANIFEST='vaultrelay-sealed.json';
+const VR_LEGACY_MANIFEST='manifest.json'; // Identify obsolete archives without opening their manifest.
+class VRRetiredZipError extends Error {
+  constructor(){super('旧格式增量 ZIP 已停用，请重新生成增量包');}
+}
 class VRRetiredAckError extends Error {
   constructor(){super('旧版 ACK 已停用，请重新生成增量 ZIP');}
 }
@@ -903,8 +910,9 @@ function createDesktopAgent(plugin, tools) {
   const ZIP_MAX=MAX_BUNDLE_BYTES;
   function acceptedManifest(bytes,groupId) {
     const files=zipDecode(bytes);
-    const meta=files.get('manifest.json');
-    if(!meta) throw Error('缺少 manifest.json');
+    const meta=files.get(VR_PACKAGE_MANIFEST);
+    if(files.has(VR_LEGACY_MANIFEST))throw new VRRetiredZipError();
+    if(!meta)throw Error('增量 ZIP 缺少包清单');
     let m;
     try { m=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(meta)); }
     catch(_) { throw Error('增量包清单无效'); }
@@ -1059,7 +1067,7 @@ function createDesktopAgent(plugin, tools) {
       }
       let parsed;
       try {
-        const members=zipDecode(bytes),index=members.get('manifest.json');
+        const members=zipDecode(bytes),index=members.get(VR_PACKAGE_MANIFEST)||members.get(VR_SEALED_MANIFEST);
         const header=index&&JSON.parse(new TextDecoder().decode(index));
         if(header?.format===VR70Sealed.format||header?.privateNotes){
           if(header.nativeSenderDeviceId!==plugin.engine.state.deviceId){
@@ -1447,7 +1455,7 @@ function createImportInspector(JSZip, tools) {
     // Read directory metadata without inflating entries. Existing protocol checks
     // handle native incrementals, including their protected inner archives.
     const parsed=await parseZIP(file,MAX_ARCHIVE,false);
-    if(parsed.zip.file('manifest.json'))return {kind:'native'};
+    if([VR_PACKAGE_MANIFEST,VR_SEALED_MANIFEST,VR_LEGACY_MANIFEST].some(name=>parsed.zip.file(name)))return {kind:'native'};
     const members=new Map();
     let otherFiles=0;
     for(const entry of parsed.entries){
@@ -1465,12 +1473,22 @@ function createImportInspector(JSZip, tools) {
     return members.size?{kind:'batch',members:[...members.values()],otherFiles,hash:parsed.archiveHash}:null;
   }
   async function getManifest(parsed) {
-    const mf=parsed.zip.file('manifest.json');
-    if(!mf)return null;
-    if(mf._data?.uncompressedSize>1024*1024) fail('manifest.json 过大');
+    const formats=[
+      [VR_PACKAGE_MANIFEST,'vault-relay-transport-envelope'],
+      [VR_CONTENT_MANIFEST,'vaultrelay.content.v2'],
+      [VR_SEALED_MANIFEST,VR70Sealed.format]
+    ];
+    const found=formats.filter(([name])=>parsed.zip.file(name));
+    if(!found.length)return null;
+    if(found.length!==1||parsed.zip.file(VR_LEGACY_MANIFEST))fail('ZIP 包含多个清单');
+    const [[name,format]]=found;
+    const mf=parsed.zip.file(name);
+    if(mf._data?.uncompressedSize>1024*1024)fail('ZIP 清单过大');
     const raw=await readEntry(mf);
-    try {return JSON.parse(utf8.decode(raw));}
-    catch(_){fail('manifest.json 不符合 JSON 格式');}
+    let manifest;
+    try{manifest=JSON.parse(utf8.decode(raw));}catch(_){fail('ZIP 清单不符合 JSON 格式');}
+    if(manifest?.format!==format)fail('ZIP 文件名与清单格式不匹配');
+    return manifest;
   }
   function currentGroup(context) {
     const group=context.plugin.data.groupId;
@@ -1490,8 +1508,9 @@ function createImportInspector(JSZip, tools) {
       return inspectEnvelope(file,parsed,mf,context);
     if(mf && mf.format==='vaultrelay.content.v2')
       return inspectFormal(file,parsed,mf,context);
-    if(mf && typeof mf.format==='string')
-      fail('无法识别的同步 ZIP 版本：'+mf.format);
+    if(parsed.zip.file(VR_LEGACY_MANIFEST)&&(parsed.zip.file('sync-inventory.json')||
+       parsed.zip.file('sealed.bin')||tools.sourceZipInfo(fileNameOnly(file.name))||parsed.zip.file('files/0001.bin')))
+      throw new VRRetiredZipError();
     return inspectOrdinary(file,parsed,context);
   }
   async function inspectEnvelope(file,parsed,m,context) {
@@ -1523,7 +1542,10 @@ function createImportInspector(JSZip, tools) {
       sealed={sender:m.nativeSenderDeviceId,items:[],total:0,reason:'此包未向本机开放',relevant:false};
       const indices=new Set();
       for(const part of privateParts){
-        const inner=zipDecode(part.data),header=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(inner.get('manifest.json')));
+        const inner=zipDecode(part.data),index=inner.get(VR_SEALED_MANIFEST);
+        if(!index&&inner.has(VR_LEGACY_MANIFEST))throw new VRRetiredZipError();
+        if(!index||inner.has(VR_LEGACY_MANIFEST))fail('受限 ZIP 清单缺失或重复');
+        const header=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(index));
         if(header.groupId!==m.groupId||header.nativeSenderDeviceId!==m.nativeSenderDeviceId||header.bundleId!==m.bundleId||header.transportDeviceId!==m.transportDeviceId)
           fail('受限内容与外层增量包身份不一致');
         if(legacy ? header.member!==undefined : header.member!==part.path||header.memberCount!==privateParts.length||indices.has(header.memberIndex))
@@ -1602,7 +1624,7 @@ function createImportInspector(JSZip, tools) {
     if(!Array.isArray(m.entries)||!m.entries.length||m.entries.length>60)
       fail('正式内容 ZIP 清单不符合同步核心格式');
     checkFormalMetadata(m);
-    const entries=new Set(),payloads=new Set(),allowed=new Set(['manifest.json']);
+    const entries=new Set(),payloads=new Set(),allowed=new Set([VR_CONTENT_MANIFEST]);
     let upsert=0,deletes=0;
     for(const x of m.entries) {
       if(!x || typeof x.path!=='string'||!safeRel(x.path) ||
@@ -1914,7 +1936,7 @@ function createLifecycle(JSZip, tools) {
         if(!src.name.toLowerCase().endsWith('.zip')||bytes.length>32*1024*1024)
           throw Error("正式内容文件格式不适合 回执 精确关联");
         const z=await JSZip.loadAsync(bytes,{checkCRC32:true});
-        const mf=z.file('manifest.json');
+        const mf=z.file(VR_CONTENT_MANIFEST);
         if(!mf)throw Error('正式内容 ZIP 缺少清单');
         const m=JSON.parse(await mf.async('text'));
         if(m.format!=='vaultrelay.content.v2' || m.vaultGroupId!==group ||
@@ -3607,7 +3629,7 @@ function createUnifiedPlugin(Bridge, createDesktopAgent, JSZip, importer, Lifecy
           try{
             const archive=T.zipDecode(fs.readFileSync(target));
             manifest=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(
-              archive.get('manifest.json')));
+              archive.get(VR_PACKAGE_MANIFEST)));
           }catch(_){throw Error('旧增量 ZIP 的 GroupID 无法验证：'+item.name);}
           if(manifest?.format!=='vault-relay-transport-envelope'||
              manifest.schema!==1||manifest.groupId!==this.data.groupId)
@@ -3781,7 +3803,7 @@ function createUnifiedPlugin(Bridge, createDesktopAgent, JSZip, importer, Lifecy
         try{
           await VR70Privacy.checkOutgoing(this,raw);
         }catch(error){
-          if(!(error instanceof VRRetiredAckError))throw error;
+          if(!(error instanceof VRRetiredAckError||error instanceof VRRetiredZipError))throw error;
           await this.log('旧版增量包停止补发',name+'：'+error.message);
           continue;
         }
@@ -4562,10 +4584,11 @@ class V2Engine{
     if(nodeFs.statSync(file).size>C.MAX_PACK+8*1024*1024)throw Error('Oversized ZIP on disk');
     const bytes=nodeFs.readFileSync(file);
     const z=await this.zip.loadAsync(bytes,{checkCRC32:false});
-    const mf=z.file('manifest.json');
+    const mf=z.file(VR_CONTENT_MANIFEST);
+    if(!mf&&z.file(VR_LEGACY_MANIFEST))throw new VRRetiredZipError();
     if(!mf||!mf._data||mf._data.uncompressedSize>C.MAX_MANIFEST)throw Error('Invalid manifest entry size');
     const manifest=C.manifest(JSON.parse(await mf.async('string')),this.state.groupId);
-    const allowed=new Set(['manifest.json','files/']);
+    const allowed=new Set([VR_CONTENT_MANIFEST,'files/']);
     for(const e of manifest.entries){
       if(e.op==='upsert'){
         allowed.add(e.payload);
@@ -4607,7 +4630,7 @@ class V2Engine{
             originName:rec.manifest.originName||this.state.devices?.[info.originDeviceId]?.name||info.originDeviceId,
             createdAtUtc:info.createdAtUtc});
         }
-      }catch(e){result.warnings.push({file:name,error:String(e.message||e)});}
+      }catch(e){if(!(e instanceof VRRetiredZipError))result.warnings.push({file:name,error:String(e.message||e)});}
     }
     // ZIPs with unexpected names are never treated as verified content.
     const all=nodeFs.readdirSync(dir).filter(n=>n.endsWith('.zip'));
@@ -4682,7 +4705,7 @@ class V2Engine{
         originDeviceId:this.state.deviceId,originName:this.state.displayName||this.state.deviceId,
         originSeq:seq,createdAtUtc:utc(this.clock),entries};
       C.manifest(manifest,this.state.groupId);
-      zip.file('manifest.json',JSON.stringify(manifest,null,2));
+      zip.file(VR_CONTENT_MANIFEST,JSON.stringify(manifest,null,2));
       const bytes=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE',compressionOptions:{level:3}});
       if(bytes.length>C.MAX_PACK)throw Error('ZIP exceeds safe size');
       const name=`${stamp(this.clock)}__${this.state.deviceId}__${String(seq).padStart(8,'0')}__${packId.slice(0,8)}.zip`;
@@ -5063,7 +5086,7 @@ class V2Engine{
         originDeviceId:this.state.deviceId,originName:this.state.displayName||this.state.deviceId,
         originSeq:seq,createdAtUtc:utc(this.clock),entries};
       C.manifest(manifest,this.state.groupId);
-      zip.file('manifest.json',JSON.stringify(manifest,null,2));
+      zip.file(VR_CONTENT_MANIFEST,JSON.stringify(manifest,null,2));
       const bytes=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE',compressionOptions:{level:3}});
       if(bytes.length>C.MAX_PACK)throw Error('Published ZIP too large');
       const name=`${stamp(this.clock)}__${this.state.deviceId}__${String(seq).padStart(8,'0')}__${packId.slice(0,8)}.zip`;
@@ -5401,7 +5424,7 @@ class V2Engine{
         const manifest={format:'vaultrelay.content.v2',vaultGroupId:this.state.groupId,
           packId,originDeviceId:this.state.deviceId,originSeq:seq,createdAtUtc:utc(this.clock),entries};
         C.manifest(manifest,this.state.groupId);
-        zip.file('manifest.json',JSON.stringify(manifest,null,2));
+        zip.file(VR_CONTENT_MANIFEST,JSON.stringify(manifest,null,2));
         const bytes=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE',compressionOptions:{level:3}});
         if(bytes.length>C.MAX_PACK)throw Error('Conflict resolution ZIP exceeds package limit');
         if(this.scanLocalOne(path)!==expectedLocalSha||this.state.syncEnabled)
@@ -6865,8 +6888,9 @@ class MobileEngine{
     const buf=M.bytes(raw);
     if(!buf.length||buf.length>LIMIT_ZIP)throw Error('ZIP 为空或超过 移动端 64 MiB 安全读取限制');
     const z=await this.zip.loadAsync(buf,{checkCRC32:false});
-    const meta=z.file('manifest.json');
-    if(!meta||meta._data?.uncompressedSize>M.MAX_MANIFEST)throw Error('无效的 ZIP manifest.json');
+    const meta=z.file(VR_CONTENT_MANIFEST);
+    if(!meta&&z.file(VR_LEGACY_MANIFEST))throw new VRRetiredZipError();
+    if(!meta||meta._data?.uncompressedSize>M.MAX_MANIFEST)throw Error('无效的 ZIP 正文清单');
     const manifest=M.manifest(JSON.parse(await meta.async('string')),this.state.groupId);
     if(filename){
       if(!PACKAGE_NAME.test(filename))throw Error('ZIP 文件名不是 Vault Relay 正式内容包');
@@ -6874,7 +6898,7 @@ class MobileEngine{
       if(!parts||parts[1]!==manifest.originDeviceId||Number(parts[2])!==manifest.originSeq||
          parts[3]!==manifest.packId.slice(0,8))throw Error('文件名与包内的设备、序号或 Pack ID 不一致');
     }
-    const allowed=new Set(['manifest.json','files/']);
+    const allowed=new Set([VR_CONTENT_MANIFEST,'files/']);
     let total=0;
     for(const e of manifest.entries)if(e.op==='upsert'){
       allowed.add(e.payload);
@@ -6937,7 +6961,7 @@ class MobileEngine{
             originName:rec.manifest.originName||rec.manifest.originDeviceId,
             createdAtUtc:rec.manifest.createdAtUtc});
           }
-        }catch(err){c.warnings.push({file,error:String(err.message||err)});}
+        }catch(err){if(!(err instanceof VRRetiredZipError))c.warnings.push({file,error:String(err.message||err)});}
       }
     }
     return c;
@@ -7346,7 +7370,7 @@ class MobileEngine{
           packId,originDeviceId:this.state.deviceId,originName:this.state.displayName||this.state.deviceId,
           originSeq:seq,createdAtUtc:utc(),entries};
         M.manifest(manifest,this.state.groupId);
-        zip.file('manifest.json',JSON.stringify(manifest,null,2));
+        zip.file(VR_CONTENT_MANIFEST,JSON.stringify(manifest,null,2));
         const data=M.bytes(await zip.generateAsync({type:'uint8array',compression:'DEFLATE',
           compressionOptions:{level:3}}));
         const name=`${M.stamp()}__${this.state.deviceId}__${String(seq).padStart(8,'0')}__${packId.slice(0,8)}.zip`;
@@ -8274,7 +8298,7 @@ const VR70Privacy=(()=>{
     const tools=Bridge.__testing,excluded=exclusions(p);
     const members=tools.zipDecode(new Uint8Array(bytes));
     const read=part=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(members.get(part)));
-    const manifest=read('manifest.json');
+    const manifest=read(members.has(VR_SEALED_MANIFEST)?VR_SEALED_MANIFEST:VR_PACKAGE_MANIFEST);
     if(manifest.format===VR70Sealed.format){
       if(Object.hasOwn(manifest,'feedback'))throw new VRRetiredAckError();
       if(!record){
@@ -8294,7 +8318,7 @@ const VR70Privacy=(()=>{
     for(const [name,data] of members){
       if(name.startsWith('info/'))throw Error('旧待发包包含无法重新核对隐私范围的信息文件，请重新生成');
       if(!name.startsWith('content/'))continue;
-      const zipped=await Zip.loadAsync(data),metadata=zipped.file('manifest.json');
+      const zipped=await Zip.loadAsync(data),metadata=zipped.file(VR_CONTENT_MANIFEST);
       if(!metadata)throw Error('无法核对待发包隐私范围');
       const index=JSON.parse(await metadata.async('string'));
       if(!Array.isArray(index.entries)||index.entries.some(file=>blocked(file.path)))throw Error('待发包包含现已受限的文件，请重新生成');
@@ -8707,7 +8731,7 @@ const VR70Sealed=(()=>{
       m.inventorySha256=await tools.sha256(currentInventory);
       m.signature=to64(await subtle().sign(signature,sign,signed(m)));
       if(p.data.groupId!==groupId||own(p)!==sender)throw Error('群组或设备已变化，请重新生成');
-      const zipped=tools.zipEncode([{name:'manifest.json',data:json(m)},{name:'sealed.bin',data:body},
+      const zipped=tools.zipEncode([{name:VR_SEALED_MANIFEST,data:json(m)},{name:'sealed.bin',data:body},
         {name:'sync-inventory.json',data:currentInventory}]);
       if(buildOnly)return {bytes:zipped,noteVersions,versions,routes:m.routes};
       const stored=await p.writeOutgoing(name,zipped),sha256=await tools.sha256(zipped);
@@ -9577,7 +9601,7 @@ class V525LiveService {
       if(!/^content\/[^/]+\.zip$/i.test(content?.path||''))continue;
       try{
         const archive=await this.zip.loadAsync(content.data,{checkCRC32:true});
-        const entry=archive.file('manifest.json');if(!entry)continue;
+        const entry=archive.file(VR_CONTENT_MANIFEST);if(!entry)continue;
         const mf=JSON.parse(await entry.async('text'));
         if(mf.format!=='vaultrelay.content.v2'||
            mf.vaultGroupId!==this.p.data.groupId||
@@ -13264,7 +13288,7 @@ const VR5218=(()=>{
           if(id.type==='zip'){
             for(const c of report.contents||[]){
               if(!/^content\/[^/]+\.zip$/.test(c.path))continue;
-              const z=await Zip.loadAsync(c.data),entry=z.file('manifest.json');
+              const z=await Zip.loadAsync(c.data),entry=z.file(VR_CONTENT_MANIFEST);
               if(!entry||entry._data?.uncompressedSize>512*1024)throw Error('正文包清单缺失或过大');
               const mf=JSON.parse(await entry.async('text'));
               if(mf.format!=='vaultrelay.content.v2'||mf.vaultGroupId!==this.data.groupId||!Array.isArray(mf.entries)||mf.entries.length>2000)throw Error('正文清单不匹配');
@@ -14395,7 +14419,8 @@ const VR5219Lifecycle=(()=>{
         const inner=await ImportManager.inspect(file(x.path.slice(8),x.data),{plugin:this,app:this.app,desktop:Platform.isDesktopApp});
         if(inner.kind!=='formal')throw Error('传输 ZIP 内的内容包协议不符');
       }
-      const manifest=JSON.parse(new TextDecoder().decode(tools.zipDecode(new Uint8Array(raw)).get('manifest.json')));
+      const members=tools.zipDecode(new Uint8Array(raw));
+      const manifest=JSON.parse(new TextDecoder().decode(members.get(VR_PACKAGE_MANIFEST)||members.get(VR_SEALED_MANIFEST)));
       if(!/^vr-[a-z0-9]{16,64}$/.test(manifest.nativeSenderDeviceId||'')||!tools.sourceZipInfo(name))throw Error('来源包缺少设备身份或标准文件名');
       return {report,sender:manifest.nativeSenderDeviceId};
     };
@@ -14540,7 +14565,9 @@ const VR601=(()=>{
       if(!record||record.groupId!==this.data.groupId||record.senderId!==own(this))return;
       const a=this.app.vault.adapter,raw=await this.readTransportRecord(record);
       if(await hash(raw)!==record.sha256)throw Error('承载包 SHA 变化，工作文件保留');
-      const files=T.zipDecode(raw),manifest=JSON.parse(new TextDecoder().decode(files.get('manifest.json')));
+      const files=T.zipDecode(raw),index=files.get(VR_PACKAGE_MANIFEST)||files.get(VR_SEALED_MANIFEST);
+      if(!index&&files.has(VR_LEGACY_MANIFEST))return;
+      const manifest=JSON.parse(new TextDecoder().decode(index));
       if(manifest.groupId!==this.data.groupId||manifest.nativeSenderDeviceId!==own(this))throw Error('承载包身份错误');
       for(const item of manifest.files||[]){
         if(!/^content\//.test(item.path))continue;
@@ -14631,7 +14658,9 @@ const VR601=(()=>{
         for(const record of (this.data.bundleRecords||[]).slice().reverse()){
           if(record.groupId!==this.data.groupId||record.senderId!==own(this))continue;
           const raw=await this.readTransportRecord(record);if(await hash(raw)!==record.sha256)continue;
-          const m=JSON.parse(new TextDecoder().decode(T.zipDecode(raw).get('manifest.json')));
+          const files=T.zipDecode(raw),index=files.get(VR_PACKAGE_MANIFEST)||files.get(VR_SEALED_MANIFEST);
+          if(!index&&files.has(VR_LEGACY_MANIFEST))continue;
+          const m=JSON.parse(new TextDecoder().decode(index));
           if(m.files?.some(x=>x.path==='content/'+pending.name&&x.sha256===pending.sha256)){await this.v601CleanPackWork(record);break;}
         }
       }
@@ -14721,7 +14750,12 @@ const VR601=(()=>{
         if(record.stored?.kind!=='vault'||!record.stored.path?.startsWith(ROOT+'/')||!await a.exists(record.stored.path))continue;
         physical(this,record.stored.path);const raw=await a.readBinary(record.stored.path);
         if(await hash(raw)!==record.sha256)throw Error('迁移发送记录与原件 SHA 不同，停止升级');
-        const files=T.zipDecode(raw),m=JSON.parse(new TextDecoder().decode(files.get('manifest.json')));
+        const files=T.zipDecode(raw),index=files.get(VR_PACKAGE_MANIFEST)||files.get(VR_SEALED_MANIFEST);
+        if(!index&&files.has(VR_LEGACY_MANIFEST)){
+          delete after.pendingOutboundFiles?.[record.name];
+          continue;
+        }
+        const m=JSON.parse(new TextDecoder().decode(index));
         if((m.files||[]).some(x=>x.path.startsWith('ack/')&&JSON.parse(new TextDecoder().decode(files.get(x.path))).format!==VR5218Ack.FORMAT)){
           delete after.pendingOutboundFiles?.[record.name];record.status='legacy-feedback-held';
           if(after.latest===record.stored.path)after.latest='';
@@ -16855,14 +16889,14 @@ const VR606=(()=>{
     const previousCall=locks.get(p)||Promise.resolve();
     const current=previousCall.catch(()=>{}).then(async()=>{
       const privacy=VR70Privacy.exclusions(p);
-      if(privacy.size){
-        for(const entry of entries.filter(x=>x.name.startsWith('content/'))){
-          const packed=await Zip.loadAsync(entry.data),index=packed.file('manifest.json');
-          if(!index)throw Error('无法核对待发送包内的隐私范围');
-          const source=JSON.parse(await index.async('string'));
-          if(!Array.isArray(source.entries)||source.entries.some(file=>privacy.has(String(file.path||'').normalize('NFC').toLowerCase())))
-            throw Error('待发包中包含受本机隐私规则保护的文件，请清理旧待发版本后再生成。');
-        }
+      for(const entry of entries.filter(x=>x.name.startsWith('content/'))){
+        const packed=await Zip.loadAsync(entry.data),index=packed.file(VR_CONTENT_MANIFEST);
+        if(packed.file(VR_LEGACY_MANIFEST))throw new VRRetiredZipError();
+        if(!index)throw Error('待发正文 ZIP 缺少清单');
+        if(!privacy.size)continue;
+        const source=JSON.parse(await index.async('string'));
+        if(!Array.isArray(source.entries)||source.entries.some(file=>privacy.has(String(file.path||'').normalize('NFC').toLowerCase())))
+          throw Error('待发包中包含受本机隐私规则保护的文件，请清理旧待发版本后再生成。');
       }
       const snapshot=await VaultComparison.snapshot({app:p.app,plugin:p});
       await indexVersionSources(p,snapshot.doc,manifest,name,entries);
@@ -16881,7 +16915,7 @@ const VR606=(()=>{
       const previous=last?{id:last.id,name:last.name,sha256:last.sha256}:null;
       manifest.syncInventory={path:member,bytes:body.length,sha256:await digest(body),sequence,previous};
       await VR70Sealed.signEnvelope(p,manifest);
-      const archive=tools.zipEncode([{name:'manifest.json',data:encoder.encode(JSON.stringify(manifest,null,2))},...entries,{name:member,data:body}]);
+      const archive=tools.zipEncode([{name:VR_PACKAGE_MANIFEST,data:encoder.encode(JSON.stringify(manifest,null,2))},...entries,{name:member,data:body}]);
       if(archive.length>tools.MAX_BUNDLE_BYTES)throw Error('正文与知识库清单合计超过增量 ZIP 大小上限');
       const checked=tools.zipDecode(archive);
       await inspectInventory(manifest,checked);
@@ -16916,7 +16950,7 @@ const VR606=(()=>{
       for(const version of record.versions||[])tag(version,sourceBundle);
     }
     for(const entry of entries.filter(entry=>entry.name.startsWith('content/'))){
-      const zipped=await Zip.loadAsync(entry.data),metadata=zipped.file('manifest.json');
+      const zipped=await Zip.loadAsync(entry.data),metadata=zipped.file(VR_CONTENT_MANIFEST);
       if(!metadata)continue;
       const content=JSON.parse(await metadata.async('string'));
       if(content.originDeviceId!==device||content.vaultGroupId!==group)continue;
@@ -17889,7 +17923,7 @@ const VR611=(()=>{
         protected:true,protectedEntry:note});
     }
     for(const content of report.contents.filter(x=>x.path.startsWith('content/'))){
-      const zip=await Zip.loadAsync(content.data),manifest=JSON.parse(await zip.file('manifest.json').async('string'));
+      const zip=await Zip.loadAsync(content.data),manifest=JSON.parse(await zip.file(VR_CONTENT_MANIFEST).async('string'));
       if(manifest.originDeviceId!==sender)throw Error('内外层包的来源设备不一致');
       for(const entry of manifest.entries){
         p.v5SafePath(entry.path);
@@ -18919,6 +18953,7 @@ const VR71Transport=(()=>{
   };
   const checkOutgoing=VR70Privacy.checkOutgoing;VR70Privacy.checkOutgoing=async function(p,bytes,record){
     const parts=T.zipDecode(new Uint8Array(bytes));
+    if(parts.has(VR_LEGACY_MANIFEST))throw new VRRetiredZipError();
     if([...parts.keys()].some(name=>name.startsWith('ack/')))throw new VRRetiredAckError();
     const members=[...parts].filter(([name])=>isPrivateZip(name));
     if(members.length){
@@ -18926,7 +18961,7 @@ const VR71Transport=(()=>{
       record ||= (p.data.bundleRecords||[]).find(r=>r.sha256===digest);
       const notes=record?.v70PrivateVersions, routes=new Map();
       for(const [name,data] of members){
-        const sealed=T.zipDecode(data),m=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(sealed.get('manifest.json')));
+        const sealed=T.zipDecode(data),m=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(sealed.get(VR_SEALED_MANIFEST)));
         if(Object.hasOwn(m,'feedback'))throw new VRRetiredAckError();
         if(name==='private/sealed.zip')m.routes.forEach((ids,i)=>routes.set(i,ids));
         else routes.set(m.memberIndex,m.routes[0]);

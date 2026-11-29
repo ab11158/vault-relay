@@ -89,7 +89,7 @@ async function run(){
   await receive(a,newestIpad,false);
   const archiveForRefresh=tools.zipDecode(newestIpad.bytes);
   const receiptApi=Mobile.__testing.v606;
-  const manifestForRefresh=parse(archiveForRefresh,'manifest.json');
+  const manifestForRefresh=parse(archiveForRefresh,'vaultrelay-package.json');
   const inventoryForRefresh=await receiptApi.inspectInventory(manifestForRefresh,archiveForRefresh);
   const persist=c.p.persistTransport.bind(c.p);
   c.p.persistTransport=async()=>{throw Error('test peer snapshot save failure');};
@@ -147,7 +147,7 @@ async function run(){
   android.checked=false;await android.handlers.click({});await privateModal._v71SaveTask;
   assert.deepEqual(a.saved().v70PrivateNotes[scope(a)].devices['Partial.md'].out,[device(b).deviceId]);
   const mixed=await packet(a,['Public.md','Partial.md','Closed.md']);
-  const archive=tools.zipDecode(mixed.bytes),manifest=parse(archive,'manifest.json');
+  const archive=tools.zipDecode(mixed.bytes),manifest=parse(archive,'vaultrelay-package.json');
   const inventory=parse(archive,'sync-inventory.json');
   assert.equal(inventory.deviceIdentity.id,device(a).publicId);
   assert(manifest.deviceSignature);
@@ -158,14 +158,14 @@ async function run(){
   assert(!raw.includes(device(a).signPrivate)&&!raw.includes(device(a).wrapPrivate));
   const repack=()=>tools.zipEncode([...archive].map(([name,data])=>({name,data})));
   manifest.deviceSignature=undefined;
-  archive.set('manifest.json',encode(manifest));
+  archive.set('vaultrelay-package.json',encode(manifest));
   await assert.rejects(c.p.v601ValidateReceivedPackage(mixed.rec.name,repack()),/加密数据|签名/);
-  const signedManifest=parse(tools.zipDecode(mixed.bytes),'manifest.json');
+  const signedManifest=parse(tools.zipDecode(mixed.bytes),'vaultrelay-package.json');
   inventory.deviceIdentity.name='Impersonator';
   const modified=encode(inventory);
   signedManifest.syncInventory.bytes=modified.length;
   signedManifest.syncInventory.sha256=await tools.sha256(modified);
-  archive.set('sync-inventory.json',modified);archive.set('manifest.json',encode(signedManifest));
+  archive.set('sync-inventory.json',modified);archive.set('vaultrelay-package.json',encode(signedManifest));
   await assert.rejects(c.p.v601ValidateReceivedPackage(mixed.rec.name,repack()),/签名/);
   assert(!v71.settings.registry(c.p).some(row=>row.id===device(a).deviceId));
   await receive(c,mixed,false);

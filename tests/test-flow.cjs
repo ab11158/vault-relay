@@ -113,10 +113,10 @@ async function main(){
  await a.write('Notes/Meeting.md','Monday\n');
  const p1=await publish(a);checks.push('Real Windows core generates native ZIP, verified outgoing carrier and clears only outbox work ZIP');
  const zipTools=Windows.__testing.tools,entries=zipTools.zipDecode(p1.bytes);
- const manifest=JSON.parse(Buffer.from(entries.get('manifest.json')).toString('utf8'));
+ const manifest=JSON.parse(Buffer.from(entries.get('vaultrelay-package.json')).toString('utf8'));
  const legacyName='ack/old-test-feedback.json',legacyAck=Buffer.from('{}');
  manifest.files.push({path:legacyName,bytes:legacyAck.length,sha256:await zipTools.sha256(legacyAck)});
- entries.set(legacyName,legacyAck);entries.set('manifest.json',Buffer.from(JSON.stringify(manifest)));
+ entries.set(legacyName,legacyAck);entries.set('vaultrelay-package.json',Buffer.from(JSON.stringify(manifest)));
  const legacyZip=zipTools.zipEncode([...entries].map(([name,data])=>({name,data})));
  for(const target of [a,b]){
    await assert.rejects(target.p.v601ValidateReceivedPackage(p1.rec.name,legacyZip),/旧版 ACK/);

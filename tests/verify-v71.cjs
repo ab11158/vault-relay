@@ -13,7 +13,7 @@ async function unified(){
  await a.write('Private.md','private payload');await a.write('Public.md','public payload');await a.write('Never.md','never shared');
  policy(a,['Private.md','Never.md'],{'Private.md':{out:[B],in:[]},'Never.md':{out:[],in:[]}});
  const q=await a.p.engine.previewUpload();assert.deepEqual(q.ready.map(x=>x.path),['Public.md']);assert.equal(q.restricted.length,2);
- const one=await packet(a,['Public.md','Private.md']);const parts=Windows.__testing.tools.zipDecode(one.bytes),m=JSON.parse(new TextDecoder().decode(parts.get('manifest.json')));
+ const one=await packet(a,['Public.md','Private.md']);const parts=Windows.__testing.tools.zipDecode(one.bytes),m=JSON.parse(new TextDecoder().decode(parts.get('vaultrelay-package.json')));
  assert(m.privateNotes);assert([...parts.keys()].some(x=>/^private\/[a-f0-9]{32}\.zip$/.test(x)));assert(parts.keys().some(x=>x.startsWith('content/')));assert(!new TextDecoder().decode(parts.get('sync-inventory.json')).match(/Private|Never/));
  assert.equal(a.p.data.bundleRecords.length,1);assert(!(await a.p.engine.previewUpload()).restricted.some(x=>x.path==='Private.md'));
  await receive(b,one,false);assert(!await b.adapter.exists('Public.md'));assert(!await b.adapter.exists('Private.md'));
@@ -28,12 +28,12 @@ async function unified(){
  const reply=await packet(b,['Private reply.md']);
  const tools=Windows.__testing.tools,replyParts=tools.zipDecode(reply.bytes);
  const readJson=data=>JSON.parse(new TextDecoder().decode(data));
- const replyManifest=readJson(replyParts.get('manifest.json'));
+ const replyManifest=readJson(replyParts.get('vaultrelay-package.json'));
  assert.equal(replyManifest.files.length,1);
  const [member]=replyManifest.files;
  assert.match(member.path,/^private\//);
  const inner=tools.zipDecode(replyParts.get(member.path));
- const innerManifest=readJson(inner.get('manifest.json'));
+ const innerManifest=readJson(inner.get('vaultrelay-sealed.json'));
  assert(!Object.hasOwn(innerManifest,'feedback'));
  const sync=readJson(replyParts.get('sync-inventory.json'));
  assert.deepEqual(sync.sealedReceipts.map(receipt=>receipt.recipient),[A]);

@@ -183,8 +183,8 @@ function selectedInScan(h,path){
 
   const foreign=await android();
   const Zip=Windows.__testing.zip, zip=await Zip.loadAsync(packet.bytes,{checkCRC32:true});
-  const manifest=JSON.parse(await zip.file('manifest.json').async('string'));manifest.groupId='vg-'+'z'.repeat(24);
-  zip.file('manifest.json',JSON.stringify(manifest));
+  const manifest=JSON.parse(await zip.file('vaultrelay-package.json').async('string'));manifest.groupId='vg-'+'z'.repeat(24);
+  zip.file('vaultrelay-package.json',JSON.stringify(manifest));
   const raw=await zip.generateAsync({type:'nodebuffer'});
   foreign.put({rec:packet.rec,bytes:raw});await foreign.panel.searchDownloadZips();
   const candidate=selectedInScan(foreign.h,dir+encodeURIComponent(packet.rec.name));

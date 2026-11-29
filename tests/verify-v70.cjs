@@ -51,9 +51,9 @@ async function privateFlow(){
  assert.equal(rec.v70Receipts[B].state,'processed');
  assert.equal(Object.keys(target.p.v5218ContentAckState().generated).length,0);
  const members=Windows.__testing.tools.zipDecode(bytes);
- const header=JSON.parse(new TextDecoder().decode(members.get('manifest.json')));
+ const header=JSON.parse(new TextDecoder().decode(members.get('vaultrelay-sealed.json')));
  header.routes[0].push(C);
- const damaged=Windows.__testing.tools.zipEncode([{name:'manifest.json',data:new TextEncoder().encode(JSON.stringify(header))},{name:'sealed.bin',data:members.get('sealed.bin')},{name:'sync-inventory.json',data:members.get('sync-inventory.json')}]);
+ const damaged=Windows.__testing.tools.zipEncode([{name:'vaultrelay-sealed.json',data:new TextEncoder().encode(JSON.stringify(header))},{name:'sealed.bin',data:members.get('sealed.bin')},{name:'sync-inventory.json',data:members.get('sync-inventory.json')}]);
  await assert.rejects(target.p.v601ValidateReceivedPackage(rec.name,damaged),/签名/);
  const rejected=await third.p.storeDownloadedZip(filesFor(packet));await third.p.applyDownloaded(rejected);assert(!await third.adapter.exists(path));
  await source.write(path,'Secret second revision');

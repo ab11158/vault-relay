@@ -30,8 +30,8 @@ async function ordinaryReview(h){
 async function pack(outer,manifest,privateEntries){
   manifest.files=manifest.files.filter(x=>!x.path.startsWith('private/'));
   for(const [path,bytes] of privateEntries)manifest.files.push({path,bytes:bytes.length,sha256:await tools.sha256(bytes)});
-  return tools.zipEncode([...outer].filter(([name])=>name!=='manifest.json'&&!name.startsWith('private/')).concat(
-    privateEntries,[['manifest.json',encode(manifest)]]).map(([name,data])=>({name,data})));
+  return tools.zipEncode([...outer].filter(([name])=>name!=='vaultrelay-package.json'&&!name.startsWith('private/')).concat(
+    privateEntries,[['vaultrelay-package.json',encode(manifest)]]).map(([name,data])=>({name,data})));
 }
 async function checkPreview(runtime,id){
   const sender=await host(runtime,id,'Preview');
@@ -61,14 +61,14 @@ async function checkPackages(){
   assert.deepEqual(preview.ready.map(x=>x.path),[files.ordinary]);
   assert.equal(preview.restricted.find(x=>x.path===files.missing).publishable,false);
   const packet=await generate(a,[files.ordinary,files.closed,files.partial,files.other]);
-  const outer=tools.zipDecode(packet.bytes), m=decode(outer.get('manifest.json'));
+  const outer=tools.zipDecode(packet.bytes), m=decode(outer.get('vaultrelay-package.json'));
   const parts=[...outer].filter(([name])=>name.startsWith('private/'));
   assert.equal(parts.length,3);
   assert([...outer.keys()].some(name=>name.startsWith('content/')));
   for(const [name,data] of outer){
     if(name.startsWith('content/')){
       const publicPack=await Windows.__testing.zip.loadAsync(data);
-      assert.deepEqual(JSON.parse(await publicPack.file('manifest.json').async('text')).entries.map(x=>x.path),[files.ordinary]);
+      assert.deepEqual(JSON.parse(await publicPack.file('vaultrelay-content.json').async('text')).entries.map(x=>x.path),[files.ordinary]);
     }
     for(const path of Object.values(files).filter(path=>path!==files.ordinary)){
       assert(!name.includes(path));assert(!Buffer.from(data).includes(path));
@@ -79,7 +79,7 @@ async function checkPackages(){
   const expectedRoutes=[[A],[A,B],[A,C]],rawKeys=[];
   for(const [i,[name,bytes]] of parts.entries()){
     assert.match(name,/^private\/[0-9a-f]{32}\.zip$/);
-    const inner=tools.zipDecode(bytes), header=decode(inner.get('manifest.json')), [body]=decode(inner.get('sealed.bin'));
+    const inner=tools.zipDecode(bytes), header=decode(inner.get('vaultrelay-sealed.json')), [body]=decode(inner.get('sealed.bin'));
     assert.equal(header.member,name);assert.equal(header.memberCount,3);assert.equal(header.memberIndex,i);
     assert.deepEqual(body.slots.map(slot=>slot.deviceId).sort(),expectedRoutes[i].slice().sort());
     const slot=body.slots.find(slot=>slot.deviceId===A);
