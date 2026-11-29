@@ -1,9 +1,9 @@
 {
   "id": "vault-relay-mix",
   "name": "Vault Relay Mix",
-  "version": "9.3.0",
+  "version": "9.4.0",
   "minAppVersion": "1.5.0",
-  "description": "Diagnostic split: unchanged Windows file engine and ordinary content ZIP state; not the full sync workflow.",
+  "description": "Diagnostic reverse control: original code except native Windows engine and dependent UI, plus the passed baseline. Full complement entry is mobile-only.",
   "author": "Vault Relay",
   "authorUrl": "https://github.com/ab11158",
   "isDesktopOnly": false,

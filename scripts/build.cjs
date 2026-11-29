@@ -10,8 +10,11 @@ const reader = read('src/original-sync-reader.js');
 const shared = read('src/original-shared-info.js');
 const envelope = read('src/original-envelope.js');
 const content = read('src/original-content.js');
-const output = '// Markdown Note Relay: build with node scripts/build.cjs.\n' +
+const baseline = '// Markdown Note Relay: build with node scripts/build.cjs.\n' +
   'const Zip = (() => { const module = {exports: {}}; const exports = module.exports;\n' +
-  dependency + '\nreturn module.exports; })();\n\n' + reader + '\n' + shared + '\n' + envelope + '\n' + content + '\n' + read('src/original-batch.js') + '\n' + source + '\n' + read('src/batch-adapter.js');
+  dependency + '\nreturn module.exports; })();\n\n' + reader + '\n' + shared + '\n' + envelope + '\n' + content + '\n' + source;
+const output = baseline + '\n\n' +
+  'function loadOriginalComplement() {\nconst module = {exports:{}}; const exports = module.exports;\n' +
+  read('src/original-complement.js') + '\nreturn module.exports;\n}\n' + read('src/complement-entry.js');
 fs.writeFileSync(path.join(root, 'main.js'), output);
 console.log('Built main.js');

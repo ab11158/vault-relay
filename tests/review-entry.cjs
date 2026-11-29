@@ -13,12 +13,12 @@ module.exports = async ({host, picked, first, NOTE}) => {
   assert.equal(record.version, '9.0.0');
   assert.equal(manifest.id, 'vault-relay-mix');
   assert.equal(manifest.name, 'Vault Relay Mix');
-  assert.equal(manifest.version, '9.3.0');
+  assert.equal(manifest.version, '9.4.0');
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
   assert.equal(versions[manifest.version], manifest.minAppVersion);
   assert.equal(manifest.isDesktopOnly, false);
   for (const [file, expected] of Object.entries(record.unchangedFiles)) {
-    if(['main.js','scripts/build.cjs','ORIGINAL-SYNC-SOURCE.json'].includes(file))continue;
+    if (file === 'main.js' || file === 'scripts/build.cjs') continue;
     const bytes = fs.readFileSync(path.join(root, file));
     assert.equal(createHash('sha256').update(bytes).digest('hex'), expected,
       `${file} must remain byte-identical to the passed 0.10.0 baseline`);
@@ -27,9 +27,8 @@ module.exports = async ({host, picked, first, NOTE}) => {
     '3daf8e8c289e1da4a74d73b84b6f6075b8eeca974b52a46240db84a275f252a9');
   for (const directory of ['src', 'vendor']) {
     for (const file of fs.readdirSync(path.join(root, directory))) {
-      assert(Object.hasOwn(record.unchangedFiles, `${directory}/${file}`)||
-        ['src/original-batch.js','src/batch-adapter.js'].includes(`${directory}/${file}`),
-        'only the recorded batch additions may extend the passed source');
+      assert(Object.hasOwn(record.unchangedFiles, `${directory}/${file}`) || ['original-complement.js','complement-entry.js'].includes(file),
+        'no untested runtime files may be added in this identity-only step');
     }
   }
 
@@ -46,7 +45,7 @@ module.exports = async ({host, picked, first, NOTE}) => {
   const store = {value:structuredClone(previous), saves:[]};
   const receiver = await host(store);
   assert.equal(store.saves.length, 0, 'loading the existing plugin ID must not rewrite its settings');
-  assert.equal(receiver.plugin.commands.size, 4, 'the three passed commands plus the batch entry are exposed');
+  assert.equal(receiver.plugin.commands.size, 4, 'three unchanged baseline commands and one guarded complement command');
   await receiver.plugin.importArchive(picked(first));
   assert(receiver.files.has(NOTE));
   await receiver.plugin.exportArchive();
@@ -74,5 +73,5 @@ module.exports = async ({host, picked, first, NOTE}) => {
   assert.equal(JSON.stringify(store.value), saved);
   assert.equal(store.saves.length, saves, 'rejected plugin destinations must not update sync metadata');
   reloaded.plugin.cleanup();
-  console.log('PASS existing entry: preserved baseline source and three commands, 9.3.0 batch entry, local settings and plugin-directory guards');
+  console.log('PASS existing Vault Relay Mix entry: preserved baseline commands, 9.4.0 identity, explicit complement entry, local settings and plugin-directory guards');
 };
