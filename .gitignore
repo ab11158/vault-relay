@@ -13,3 +13,5 @@ tests/.batch-*/
 tests/.overlap-*/
 
 tests/.helpers-*/
+
+tests/.temp-stage-*/

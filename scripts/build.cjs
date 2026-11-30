@@ -12,6 +12,6 @@ const envelope = read('src/original-envelope.js');
 const content = read('src/original-content.js');
 const output = '// Markdown Note Relay: build with node scripts/build.cjs.\n' +
   'const Zip = (() => { const module = {exports: {}}; const exports = module.exports;\n' +
-  dependency + '\nreturn module.exports; })();\n\n' + reader + '\n' + shared + '\n' + envelope + '\n' + content + '\n' + source + '\n' + read('src/original-batch.js') + '\n' + read('src/batch-adapter.js') + '\n' + read('src/original-overlap.js') + '\n' + read('src/overlap-adapter.js') + '\n' + read('src/original-helpers.js') + '\n' + read('src/helpers-adapter.js');
+  dependency + '\nreturn module.exports; })();\n\n' + reader + '\n' + shared + '\n' + envelope + '\n' + content + '\n' + source + '\n' + read('src/original-batch.js') + '\n' + read('src/batch-adapter.js') + '\n' + read('src/original-overlap.js') + '\n' + read('src/overlap-adapter.js') + '\n' + read('src/original-helpers.js') + '\n' + read('src/helpers-adapter.js') + '\n' + read('src/original-temp-stage.js') + '\n' + read('src/temp-stage-adapter.js');
 fs.writeFileSync(path.join(root, 'main.js'), output);
 console.log('Built main.js');
