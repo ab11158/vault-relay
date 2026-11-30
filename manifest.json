@@ -1,9 +1,9 @@
 {
   "id": "vault-relay-mix",
   "name": "Vault Relay Mix",
-  "version": "9.13.1",
+  "version": "9.14.0",
   "minAppVersion": "1.5.0",
-  "description": "Diagnostic remediation: actual API temporary body write, awaited SHA readback and owned-file cleanup; existing ZIP baseline preserved.",
+  "description": "Generate and verify a normal incremental ZIP in an isolated vault folder before recording its version.",
   "author": "Vault Relay",
   "authorUrl": "https://github.com/ab11158",
   "isDesktopOnly": false,
