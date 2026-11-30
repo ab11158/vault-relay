@@ -2320,7 +2320,7 @@ module.exports=class VaultRelayReadOnlyHelperDiagnostic extends PassedSharedHelp
   }
 };
 
-// 9.10.0 original temporary-write fragments, with separate diagnostic assembly.
+// 9.11.0 temporary-stage control: two exact fragments and one explicitly modified line.
 function loadOriginalTempStage(){
 const H=loadOriginalHelpers(),{sha,uid,fs:nodeFs,path:nodePath}=H;
 function stageTemporary(name,bytes,inspect){
@@ -2333,10 +2333,10 @@ function stageTemporary(name,bytes,inspect){
     const fd=nodeFs.openSync(temp,'wx',0o600);
 // END ORIGINAL temp_create_open
     acquired=true;
-// BEGIN ORIGINAL temp_write_sync_close
-    try{nodeFs.writeFileSync(fd,bytes);nodeFs.fsyncSync(fd);}finally{nodeFs.closeSync(fd);}
-// END ORIGINAL temp_write_sync_close
-    // New assembly: observe the temporary bytes before cleanup; no final file is committed.
+// BEGIN MODIFIED temp_sync_close_without_body_write
+    try{nodeFs.fsyncSync(fd);}finally{nodeFs.closeSync(fd);}
+// END MODIFIED temp_sync_close_without_body_write
+    // New assembly: observe the empty temporary file before cleanup; no final file is committed.
     return inspect(temp);
 // BEGIN ORIGINAL temp_finally_cleanup
   }finally{if(exists(temp))nodeFs.unlinkSync(temp);}
@@ -2345,16 +2345,16 @@ function stageTemporary(name,bytes,inspect){
 return {stageTemporary,sha,fs:nodeFs,path:nodePath};
 }
 
-// 9.10.0 diagnostic assembly. Original fragments and ownership guard: original-temp-stage.js.
+// 9.11.0 diagnostic assembly. Original fragments and ownership guard: original-temp-stage.js.
 const TempStageRuntime=(()=>{
-  const OBS=require('obsidian'),ROOT='VaultRelay-Transfer/review-9.10.0';
+  const OBS=require('obsidian'),ROOT='VaultRelay-Transfer/review-9.11.0';
   function desktop(){if(!OBS.Platform.isDesktopApp)throw Error('本轮临时落盘阶段对照请在电脑测试库运行；手机和平板沿用此前命令。');}
   class Context{
     constructor(plugin){this.plugin=plugin;this.app=plugin.app;}
     activate(){desktop();return this.disk ||= loadOriginalTempStage();}
     destination(relative){
       const d=this.activate(),vault=this.app.vault;
-      if(!/^VaultRelay-Transfer\/review-9\.10\.0\/checked\/[a-f0-9]{64}\.md$/.test(relative))throw Error('实验候选路径无效');
+      if(!/^VaultRelay-Transfer\/review-9\.11\.0\/checked\/[a-f0-9]{64}\.md$/.test(relative))throw Error('实验候选路径无效');
       OriginalBatch.assertContent(vault,relative);OriginalOverlap.physical(this.plugin,relative);
       const base=d.fs.realpathSync(vault.adapter.getBasePath?.()||vault.adapter.basePath),target=d.path.resolve(base,...relative.split('/'));
       if(!target.startsWith(base+d.path.sep))throw Error('实验路径超出知识库');
@@ -2373,11 +2373,11 @@ const TempStageRuntime=(()=>{
         const tempRelative=relative+suffix;
         OriginalBatch.assertContent(vault,tempRelative);OriginalOverlap.physical(this.plugin,tempRelative);
         const actual=d.fs.readFileSync(temp);
-        if(d.sha(actual)!==digest)throw Error('临时正文回读校验失败');
+        if(actual.byteLength!==0)throw Error('空临时文件回读校验失败');
         return {temporary:tempRelative,bytes:actual.byteLength};
       });
       return {sha256:digest,temporary:observed.temporary,bytes:observed.bytes,rows:[{path:NOTE,name:NOTE,mtime:file.stat?.mtime||0,
-        detail:'临时写入、同步、回读校验和清理完成；字节数：'+observed.bytes+'；SHA-256：'+digest+'；临时位置：'+observed.temporary+'；未提交正式副本。'}]};
+        detail:'空临时文件创建、同步、回读校验和清理完成；临时字节数：'+observed.bytes+'；输入正文 SHA-256：'+digest+'；临时位置：'+observed.temporary+'；未提交正式副本。'}]};
     }
   }
   function button(parent,label,run){const b=parent.createEl('button',{text:label});b.type='button';b.addEventListener('click',()=>void Promise.resolve().then(run).catch(e=>new OBS.Notice(e.message,7000)));return b;}
@@ -2385,15 +2385,15 @@ const TempStageRuntime=(()=>{
     const m=new OBS.Modal(plugin.app),c=m.contentEl;
     Object.assign(m.modalEl.style,{width:'min(94vw, 1000px)',maxHeight:'90vh'});
     Object.assign(c.style,{overflowY:'auto',maxHeight:'82vh'});
-    c.createEl('h3',{text:'9.10.0 · Windows 临时落盘阶段测试'});
+    c.createEl('h3',{text:'9.11.0 · Windows 临时落盘阶段测试'});
     if(!OBS.Platform.isDesktopApp){c.createEl('p',{text:'本轮新增命令请在电脑运行。手机和平板保留此前六个命令。'});button(c,'关闭',()=>m.close());m.open();return m;}
-    c.createEl('p',{text:'在库根目录创建「Vault Relay MD 实验.md」。本页读取原始正文，用原版片段创建临时文件、写入、同步关闭，回读校验后清理。'});
+    c.createEl('p',{text:'在库根目录创建「Vault Relay MD 实验.md」。本页仅计算输入正文校验值，创建空临时文件、同步关闭，确认回读为空后清理；不向临时文件写入正文。'});
     c.createEl('p',{text:'临时文件位于 '+ROOT+'，执行后会清理；可能留下空目录。本轮不执行最终文件重命名。原六个命令及其 ZIP 功能保持。'});
     const status=c.createEl('p',{text:'等待明确执行。'}),result=c.createDiv(),context=new Context(plugin);let busy=false;
-    button(c,'执行临时写入并清理',async()=>{
+    button(c,'创建空临时文件并清理',async()=>{
       if(busy)return;busy=true;
-      try{const checked=await BatchRuntime.progress(plugin,'正在临时写入、校验并清理',()=>context.run());
-        result.empty();BatchRuntime.list(result,checked.rows);status.textContent='临时落盘阶段完成，临时文件已清理，未生成正式副本。';
+      try{const checked=await BatchRuntime.progress(plugin,'正在创建、校验并清理空临时文件',()=>context.run());
+        result.empty();BatchRuntime.list(result,checked.rows);status.textContent='空临时阶段完成，临时文件已清理，未写入正文或生成正式副本。';
       }finally{busy=false;}
     });
     button(c,'关闭',()=>m.close());m.open();return m;

@@ -1,4 +1,4 @@
-// 9.10.0 original temporary-write fragments, with separate diagnostic assembly.
+// 9.11.0 temporary-stage control: two exact fragments and one explicitly modified line.
 function loadOriginalTempStage(){
 const H=loadOriginalHelpers(),{sha,uid,fs:nodeFs,path:nodePath}=H;
 function stageTemporary(name,bytes,inspect){
@@ -11,10 +11,10 @@ function stageTemporary(name,bytes,inspect){
     const fd=nodeFs.openSync(temp,'wx',0o600);
 // END ORIGINAL temp_create_open
     acquired=true;
-// BEGIN ORIGINAL temp_write_sync_close
-    try{nodeFs.writeFileSync(fd,bytes);nodeFs.fsyncSync(fd);}finally{nodeFs.closeSync(fd);}
-// END ORIGINAL temp_write_sync_close
-    // New assembly: observe the temporary bytes before cleanup; no final file is committed.
+// BEGIN MODIFIED temp_sync_close_without_body_write
+    try{nodeFs.fsyncSync(fd);}finally{nodeFs.closeSync(fd);}
+// END MODIFIED temp_sync_close_without_body_write
+    // New assembly: observe the empty temporary file before cleanup; no final file is committed.
     return inspect(temp);
 // BEGIN ORIGINAL temp_finally_cleanup
   }finally{if(exists(temp))nodeFs.unlinkSync(temp);}

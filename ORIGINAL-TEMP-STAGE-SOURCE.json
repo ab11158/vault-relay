@@ -1,5 +1,5 @@
 {
-  "version": "9.10.0",
+  "version": "9.11.0",
   "originalVersion": "8.7.5",
   "normalizedSourceSha256": "72e41774a3c011b74891b0b3fb37d59d54184209b9f2ad2a86547a41559cb699",
   "baselineVersion": "9.9.0",
@@ -28,13 +28,6 @@
       "extractedFile": "src/original-temp-stage.js"
     },
     {
-      "id": "temp_write_sync_close",
-      "startLine": 4420,
-      "endLine": 4420,
-      "sha256": "6f4df858ba4eeb0af0fef4c1a4af0aab3b63db4c390fca93e9f4fb9f18ab02c2",
-      "extractedFile": "src/original-temp-stage.js"
-    },
-    {
       "id": "temp_finally_cleanup",
       "startLine": 4427,
       "endLine": 4428,
@@ -42,9 +35,28 @@
       "extractedFile": "src/original-temp-stage.js"
     }
   ],
-  "newOriginalFragmentCount": 3,
-  "cumulativeOriginalExcerptCount": 53,
+  "newOriginalFragmentCount": 2,
+  "cumulativeOriginalExcerptCount": 52,
   "newAssembly": "src/temp-stage-adapter.js plus the documented wrapper between original fragments",
-  "scope": "Passed 9.9 exact prefix; original temporary-name/mkdir/open-wx/write/fsync/close/finally-cleanup fragments executed against fixed experiment Markdown bytes. Added observer reads back before cleanup; acquired ownership guard avoids deleting a pre-existing collision. No final existence comparison or rename/commit from original atomicWrite, no new Windows ZIP reader.",
-  "formalScan": "pending"
+  "scope": "Passed 9.9 exact prefix and all six-command source unchanged. Compared with failed 9.10, remove only new temporary body write statement; retain mkdir/open-wx/fsync/close/readback/unlink and ownership/config/path guards. Readback must be empty. Fixed input bytes still hashed, not written by the new seventh command. Baseline ZIP retained; no final rename or new Windows ZIP reader.",
+  "formalScan": "pending",
+  "modifiedBlocks": [
+    {
+      "id": "temp_sync_close_without_body_write",
+      "startLine": 4420,
+      "endLine": 4420,
+      "extractedFile": "src/original-temp-stage.js",
+      "originalSha256": "6f4df858ba4eeb0af0fef4c1a4af0aab3b63db4c390fca93e9f4fb9f18ab02c2",
+      "modifiedSha256": "ee41a31c2cf8f83cc0cfd1b33160703d5cc58775a3af12ff9d96ccd40a1c1304",
+      "removedExactStatement": "nodeFs.writeFileSync(fd,bytes);",
+      "change": "Only remove the body write statement from original line 4420; retain fsync and finally close. This modified line is not an exact original excerpt."
+    }
+  ],
+  "comparison": {
+    "version": "9.10.0",
+    "publishedCommit": "07a583e081f21e9f5d962a580d1282fb3380220a",
+    "runtimeSha256": "1d48e6aaf366d97e7c27064c1f9e3a4414ffaa2d0c015fda88f932bccacc4582",
+    "originalTempStageSha256": "4a3771d85a847f6c79604d6ed802ae1d9a3eccd31772d20f9711f92ee5ebb70f",
+    "adapterSha256": "938a184952bf58375233982a04d1361cb179cae28b26832b2c823ff76a476efc"
+  }
 }

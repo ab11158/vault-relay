@@ -1,9 +1,9 @@
 {
   "id": "vault-relay-mix",
   "name": "Vault Relay Mix",
-  "version": "9.10.0",
+  "version": "9.11.0",
   "minAppVersion": "1.5.0",
-  "description": "Diagnostic temporary file stage: unchanged 9.9 runtime plus original create/write/fsync/close/cleanup fragments; final rename excluded.",
+  "description": "Diagnostic empty temporary file control: retain create/fsync/close/cleanup, remove only the new body write; unchanged passed 9.9 runtime.",
   "author": "Vault Relay",
   "authorUrl": "https://github.com/ab11158",
   "isDesktopOnly": false,
