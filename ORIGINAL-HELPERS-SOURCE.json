@@ -1,12 +1,12 @@
 {
-  "version": "9.8.0",
+  "version": "9.9.0",
   "originalVersion": "8.7.5",
   "normalizedSourceSha256": "72e41774a3c011b74891b0b3fb37d59d54184209b9f2ad2a86547a41559cb699",
   "baselineVersion": "9.6.0",
   "baselinePublishedCommit": "e164835f44e0de497edd62d7f4e9d0009e29caa6",
   "baselineRuntimeSha256": "9f4bef490fd1940d8d36007fdb22c06dc21c7d7c251e4720215c3f7171ef4e9e",
-  "failedControlVersion": "9.7.0",
-  "failedRuntimeSha256": "923f4fd20ccafe2f4d7f21bff8b092cfe0bea1a710a81e3a494108f9a4ac82bd",
+  "failedControlVersion": "9.8.0",
+  "failedRuntimeSha256": "281e11ec64a6e8bc834969f8be02312aa633b7d2f8d8d5bf7c224604540e550f",
   "baselineFiles": {
     "src/batch-adapter.js": "0c6f306637274ceee8cf932d87885561406e171ead70859921cf090a7d510f92",
     "src/original-batch.js": "1e52aa8dee549f13600bcc367007e6391d682d7e83075e1a7aa3b7a78145b60e",
@@ -21,37 +21,30 @@
   },
   "blocks": [
     {
-      "id": "write_sha",
+      "id": "helper_sha",
       "startLine": 4410,
       "endLine": 4410,
       "sha256": "11fa43273d38cea5ef0072b8ec91285e4177ad8446705fd77347e8dbf6588a1b",
-      "extractedFile": "src/original-write.js"
+      "extractedFile": "src/original-helpers.js"
     },
     {
-      "id": "write_uid",
+      "id": "helper_uid",
       "startLine": 4411,
       "endLine": 4411,
       "sha256": "32b4b738ac1616789550c9bc69951fe116831e324f00e79978bf05bdc1f4993d",
-      "extractedFile": "src/original-write.js"
+      "extractedFile": "src/original-helpers.js"
     },
     {
-      "id": "write_exists",
+      "id": "helper_exists",
       "startLine": 4414,
       "endLine": 4414,
       "sha256": "89dabeb43c144041a35e7ad7f73deb867482ff5a784a1a92fb13ab111bf87342",
-      "extractedFile": "src/original-write.js"
-    },
-    {
-      "id": "write_atomicWrite",
-      "startLine": 4415,
-      "endLine": 4428,
-      "sha256": "c75a994453272b3c4e6c17ffc17dbf032441eed47389674bbe87134e0796a26f",
-      "extractedFile": "src/original-write.js"
+      "extractedFile": "src/original-helpers.js"
     }
   ],
-  "newOriginalUnitCount": 4,
-  "cumulativeOriginalExcerptCount": 51,
-  "newAssembly": "src/write-adapter.js",
-  "scope": "Original atomicWrite plus sha/uid/exists only, with an explicit desktop command that saves the fixed current Markdown note bytes in a guarded isolated directory. No newly added VRCore/readPack or original backup/replacement/restore implementation. Passed 9.6 ZIP and mobile functionality remain an exact prefix.",
+  "newOriginalUnitCount": 3,
+  "cumulativeOriginalExcerptCount": 50,
+  "newAssembly": "src/helpers-adapter.js",
+  "scope": "Only original sha/uid/exists plus a read-only explicit desktop command. Read fixed experiment note raw bytes, calculate checksum and random identifier, check existence of a fixed guarded candidate; no new temporary write/fsync/rename or Windows reader. Passed 9.6 ZIP and mobile functionality remain an exact prefix.",
   "formalScan": "pending"
 }

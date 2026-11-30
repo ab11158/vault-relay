@@ -12,7 +12,7 @@ for(const block of record.blocks){
   assert.equal(original.split(begin).length,2);assert.equal(original.split(end).length,2);
   assert.equal(hash(original.slice(original.indexOf(begin)+begin.length,original.indexOf(end))),block.sha256);
 }
-for(const name of ['loadNativeWindows','VRMergeModule','const VREngine','function atomicWrite','writeVault(p,bytes,expected)'])assert(!main.slice(0,main.indexOf('\n// 9.8.0 exact Windows')).includes(name),'native Windows engine remains excluded from preserved 9.6 prefix: '+name);
+for(const name of ['loadNativeWindows','VRMergeModule','const VREngine','function atomicWrite','writeVault(p,bytes,expected)'])assert(!main.includes(name),'native Windows engine remains excluded: '+name);
 class Element{
   constructor(tag,opts={}){this.tag=tag;this.text=opts.text||'';this.children=[];this.events={};this.style={};this.attrs={};}
   get textContent(){return this.text+this.children.map(e=>e.textContent).join('');}
