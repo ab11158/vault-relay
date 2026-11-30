@@ -1,5 +1,5 @@
 {
-  "version": "9.11.0",
+  "version": "9.12.0",
   "originalVersion": "8.7.5",
   "normalizedSourceSha256": "72e41774a3c011b74891b0b3fb37d59d54184209b9f2ad2a86547a41559cb699",
   "baselineVersion": "9.9.0",
@@ -28,6 +28,13 @@
       "extractedFile": "src/original-temp-stage.js"
     },
     {
+      "id": "temp_write_sync_close",
+      "startLine": 4420,
+      "endLine": 4420,
+      "sha256": "6f4df858ba4eeb0af0fef4c1a4af0aab3b63db4c390fca93e9f4fb9f18ab02c2",
+      "extractedFile": "src/original-temp-stage.js"
+    },
+    {
       "id": "temp_finally_cleanup",
       "startLine": 4427,
       "endLine": 4428,
@@ -35,28 +42,61 @@
       "extractedFile": "src/original-temp-stage.js"
     }
   ],
-  "newOriginalFragmentCount": 2,
-  "cumulativeOriginalExcerptCount": 52,
+  "newOriginalFragmentCount": 3,
+  "cumulativeOriginalExcerptCount": 53,
   "newAssembly": "src/temp-stage-adapter.js plus the documented wrapper between original fragments",
-  "scope": "Passed 9.9 exact prefix and all six-command source unchanged. Compared with failed 9.10, remove only new temporary body write statement; retain mkdir/open-wx/fsync/close/readback/unlink and ownership/config/path guards. Readback must be empty. Fixed input bytes still hashed, not written by the new seventh command. Baseline ZIP retained; no final rename or new Windows ZIP reader.",
+  "scope": "Reverse control from user-reported passed 9.11. Restore only new temporary body write and matching hash readback/UI. Keep same review-9.11.0 isolation path, ownership/config/path protections and six existing command sources. Three exact original fragments, 53 cumulative units; no final rename or new Windows ZIP reader. Baseline ZIP retained.",
   "formalScan": "pending",
-  "modifiedBlocks": [
-    {
-      "id": "temp_sync_close_without_body_write",
-      "startLine": 4420,
-      "endLine": 4420,
-      "extractedFile": "src/original-temp-stage.js",
-      "originalSha256": "6f4df858ba4eeb0af0fef4c1a4af0aab3b63db4c390fca93e9f4fb9f18ab02c2",
-      "modifiedSha256": "ee41a31c2cf8f83cc0cfd1b33160703d5cc58775a3af12ff9d96ccd40a1c1304",
-      "removedExactStatement": "nodeFs.writeFileSync(fd,bytes);",
-      "change": "Only remove the body write statement from original line 4420; retain fsync and finally close. This modified line is not an exact original excerpt."
-    }
-  ],
+  "modifiedBlocks": [],
   "comparison": {
-    "version": "9.10.0",
-    "publishedCommit": "07a583e081f21e9f5d962a580d1282fb3380220a",
-    "runtimeSha256": "1d48e6aaf366d97e7c27064c1f9e3a4414ffaa2d0c015fda88f932bccacc4582",
-    "originalTempStageSha256": "4a3771d85a847f6c79604d6ed802ae1d9a3eccd31772d20f9711f92ee5ebb70f",
-    "adapterSha256": "938a184952bf58375233982a04d1361cb179cae28b26832b2c823ff76a476efc"
+    "version": "9.11.0",
+    "formalScan": "passed-user-reported",
+    "publishedCommit": "74a6744acbb3d4030862c44b984fa3060a74598d",
+    "runtimeSha256": "fdd66dfbb21f39f6f1cb628a479c3b97342b35a8dae188415dc960b264827b46",
+    "originalTempStageSha256": "adac8c43979c2d7b93ef2beeb4b180be9dc345014cb6320ac2ced64a5444aab6",
+    "adapterSha256": "d679b5c1f116140c23d023fb7b734bc533a17333af92def05e2ee021cc3f064c"
+  },
+  "restoration": {
+    "startLine": 4420,
+    "endLine": 4420,
+    "restoredExactStatement": "nodeFs.writeFileSync(fd,bytes);",
+    "emptyLineSha256": "ee41a31c2cf8f83cc0cfd1b33160703d5cc58775a3af12ff9d96ccd40a1c1304",
+    "originalLineSha256": "6f4df858ba4eeb0af0fef4c1a4af0aab3b63db4c390fca93e9f4fb9f18ab02c2",
+    "adapterChanges": [
+      [
+        "// 9.11.0 diagnostic assembly.",
+        "// 9.12.0 diagnostic assembly."
+      ],
+      [
+        "if(actual.byteLength!==0)throw Error('空临时文件回读校验失败');",
+        "if(d.sha(actual)!==digest)throw Error('临时正文回读校验失败');"
+      ],
+      [
+        "空临时文件创建、同步、回读校验和清理完成；临时字节数：",
+        "临时写入、同步、回读校验和清理完成；字节数："
+      ],
+      [
+        "9.11.0 · Windows 临时落盘阶段测试",
+        "9.12.0 · Windows 临时落盘阶段测试"
+      ],
+      [
+        "本页仅计算输入正文校验值，创建空临时文件、同步关闭，确认回读为空后清理；不向临时文件写入正文。",
+        "本页读取原始正文，用原版片段创建临时文件、写入、同步关闭，回读校验后清理。"
+      ],
+      [
+        "创建空临时文件并清理",
+        "执行临时写入并清理"
+      ],
+      [
+        "正在创建、校验并清理空临时文件",
+        "正在临时写入、校验并清理"
+      ],
+      [
+        "空临时阶段完成，临时文件已清理，未写入正文或生成正式副本。",
+        "临时落盘阶段完成，临时文件已清理，未生成正式副本。"
+      ]
+    ],
+    "isolationRoot": "VaultRelay-Transfer/review-9.11.0",
+    "isolationPathUnchanged": true
   }
 }
