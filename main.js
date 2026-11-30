@@ -2251,194 +2251,19 @@ module.exports=class VaultRelaySharedHelperDiagnostic extends PassedModuleTwoPlu
   }
 };
 
-// 9.7.0 exact Windows read/immutable-write excerpts. New assembly stays separate from marked original text.
-function loadOriginalDisk(){
-const vrLineDiff=OriginalOverlap.vrLineDiff;
+// 9.8.0 exact Windows temporary-write excerpts; no new ZIP reader or extraction caller.
+function loadOriginalWrite(){
 const nodeFs=require("fs"),nodePath=require("path"),nodeCrypto=require("crypto");
-// BEGIN ORIGINAL disk_VR_CONTENT_MANIFEST
-const VR_CONTENT_MANIFEST='vaultrelay-content.json';
-// END ORIGINAL disk_VR_CONTENT_MANIFEST
-// BEGIN ORIGINAL disk_VR_LEGACY_MANIFEST
-const VR_LEGACY_MANIFEST='manifest.json'; // Identify obsolete archives without opening their manifest.
-// END ORIGINAL disk_VR_LEGACY_MANIFEST
-// BEGIN ORIGINAL disk_VRRetiredZipError
-class VRRetiredZipError extends Error {
-  constructor(){super('旧格式增量 ZIP 已停用，请重新生成增量包');}
-}
-// END ORIGINAL disk_VRRetiredZipError
-// BEGIN ORIGINAL disk_VRCore
-const VRCore=(()=>{const module={exports:{}};
-'use strict';
-const nodeCrypto=require('crypto');
-const HASH=/^[a-f0-9]{64}$/;
-const GROUP=/^vg-[a-z0-9]{16,40}$/;
-const DEVICE=/^vr-[a-z0-9]{16,64}$/;
-const PACK=/^[a-f0-9]{24,64}$/;
-const MAX_ENTRIES=60;
-const MAX_FILE=128*1024*1024;
-const MAX_PACK=160*1024*1024;
-const MAX_MANIFEST=1024*1024;
-function check(ok,message){if(!ok)throw Error(message);}
-// V4.0.12: two exact root directories and every descendant stay OUT of
-// formal-note synchronization, on both case-sensitive and Windows vaults.
-// This never deletes/moves files or changes the user's version history.
-function isSyncExcludedPath(p){
-  if(typeof p!=='string')return false;
-  const first=p.split('/')[0].toLowerCase();
-  return first==='.obsidian'||first==='vaultrelay-transfer';
-}
-function safePath(p){
-  check(typeof p==='string'&&p.length>0&&p.length<=1024,'Invalid file path');
-  check(!/[\\:\u0000-\u001f]/.test(p)&&!p.startsWith('/')&&!p.endsWith('/'),'Unsafe file path');
-  const seg=p.split('/');
-  check(seg.every(s=>s&&s!=='.'&&s!=='..'&&s!=='__proto__'&&s!=='constructor'&&s!=='prototype'),'Unsafe path segments');
-  check(!isSyncExcludedPath(p),'Excluded sync working directory');
-  // Preserve older internal/unsafe exclusions; no new rules for ordinary folders.
-  check(!['.trash','.vault-relay-merge-drafts','Vault Relay 合并草稿','VaultRelay'].includes(seg[0]),'Excluded private directory');
-  return p;
-}
-function validId(id,re,label){check(typeof id==='string'&&re.test(id),`Invalid ${label}`);return id;}
-function validHash(h,label){check(typeof h==='string'&&HASH.test(h),`Invalid ${label}`);return h;}
-function manifest(raw,group){
-  check(raw&&typeof raw==='object'&&!Array.isArray(raw),'Invalid manifest');
-  check(raw.format==='vaultrelay.content.v2','Unsupported pack format');
-  validId(raw.vaultGroupId,GROUP,'group');
-  if(group)check(raw.vaultGroupId===group,'Wrong Vault group');
-  validId(raw.originDeviceId,DEVICE,'origin device');
-  if(raw.originName!==undefined)
-    check(typeof raw.originName==='string'&&raw.originName.length<=80 &&
-      !/[\u0000-\u001f]/.test(raw.originName),'Invalid origin name');
-  validId(raw.packId,PACK,'pack ID');
-  check(Number.isSafeInteger(raw.originSeq)&&raw.originSeq>0,'Invalid sequence');
-  check(typeof raw.createdAtUtc==='string'&&!Number.isNaN(Date.parse(raw.createdAtUtc)),'Invalid pack time');
-  check(Array.isArray(raw.entries)&&raw.entries.length>0&&raw.entries.length<=MAX_ENTRIES,'Invalid entry count');
-  const paths=new Set(),versions=new Set(),payloads=new Set();
-  let total=0;
-  for(let i=0;i<raw.entries.length;i++){
-    const e=raw.entries[i];
-    check(e&&typeof e==='object'&&!Array.isArray(e),'Invalid version entry');
-    safePath(e.path);check(!paths.has(e.path),'Duplicate file path');paths.add(e.path);
-    check(typeof e.versionId==='string'&&e.versionId===`${raw.packId}:${String(i+1).padStart(4,'0')}`,'Invalid version ID');
-    check(!versions.has(e.versionId),'Duplicate version ID');versions.add(e.versionId);
-    check(e.parentVersionId===null||(typeof e.parentVersionId==='string'&&/^[a-f0-9]{24,64}:[0-9]{4}$/.test(e.parentVersionId)),'Invalid parent version');
-    check(e.parentVersionId!==e.versionId,'Cyclic self-parent');
-    if(e.mergeParents!==undefined){
-      check(Array.isArray(e.mergeParents)&&e.mergeParents.length<=24,'Invalid merge parents');
-      check(new Set(e.mergeParents).size===e.mergeParents.length,'Duplicate merge parents');
-      for(const id of e.mergeParents)
-        check(typeof id==='string'&&/^[a-f0-9]{24,64}:[0-9]{4}$/.test(id)&&
-          id!==e.versionId&&id!==e.parentVersionId,'Invalid merge parent ID');
-    }
-    check(e.op==='upsert'||e.op==='delete','Invalid operation');
-    check(typeof e.eventAtUtc==='string'&&!Number.isNaN(Date.parse(e.eventAtUtc)),'Invalid event time');
-    check(e.baseSha256===null||(typeof e.baseSha256==='string'&&HASH.test(e.baseSha256)),'Invalid base hash');
-    if(e.op==='upsert'){
-      validHash(e.sha256,'entry hash');
-      check(Number.isSafeInteger(e.size)&&e.size>=0&&e.size<=MAX_FILE,'Oversized file');
-      check(e.payload===`files/${String(i+1).padStart(4,'0')}.bin`,'Unexpected ZIP payload');
-      check(!payloads.has(e.payload),'Duplicate ZIP payload');payloads.add(e.payload);
-      total+=e.size;
-    }else{
-      check(e.sha256===null&&e.size===0&&e.payload===null,'Invalid deletion tombstone');
-    }
-  }
-  check(total<=MAX_PACK,'Uncompressed package too large');
-  return raw;
-}
-function parentsOf(v){
-  return [v.parentVersionId,...(Array.isArray(v.mergeParents)?v.mergeParents:[])].filter(Boolean);
-}
-function heads(list){
-  const unique=new Map(),warnings=[];
-  for(const v of list){
-    const old=unique.get(v.versionId);
-    if(old){
-      if(old.sha256!==v.sha256||old.op!==v.op||old.parentVersionId!==v.parentVersionId||
-         JSON.stringify(old.mergeParents||[])!==JSON.stringify(v.mergeParents||[]))
-        warnings.push('Duplicate version ID with different content');
-    }else unique.set(v.versionId,v);
-  }
-  const ids=new Set(unique.keys()),consumed=new Set();
-  for(const v of unique.values())for(const id of parentsOf(v))if(ids.has(id))consumed.add(id);
-  const live=[...unique.values()].filter(v=>!consumed.has(v.versionId));
-  const variants=new Set(live.map(v=>v.op+':'+(v.sha256||'')));
-  return {head:live.length&&variants.size===1?live.slice().sort((a,b)=>a.versionId.localeCompare(b.versionId))[0]:null,
-    fork:variants.size>1||(list.length>0&&live.length===0),heads:live,warnings,
-    missingParents:[...new Set([...unique.values()].flatMap(v=>parentsOf(v)).filter(x=>!ids.has(x)))],
-    unresolved:live.length>1};
-}
-function isAncestor(versionId,head,versions){
-  if(!versionId||!head)return false;
-  const byId=new Map(versions.map(v=>[v.versionId,v]));
-  const todo=[head.versionId],seen=new Set();
-  while(todo.length){
-    const cur=todo.pop();
-    if(cur===versionId)return true;
-    if(seen.has(cur))continue;
-    seen.add(cur);
-    const v=byId.get(cur);
-    if(v)todo.push(...parentsOf(v));
-  }
-  return false;
-}
-// Content equivalence is deliberately *narrow*: valid UTF-8 Markdown,
-// optionally one leading BOM, and CRLF versus LF. Never normalize spaces,
-// Unicode, metadata, Markdown markup, or attachments.
-function equivalentSha(bytes,path,limit=16*1024*1024){
-  if(!/\.md$/i.test(path))return null;
-  const buffer=Buffer.from(bytes);
-  if(buffer.length>limit)return null;
-  try{
-    const isBom=buffer.length>=3&&buffer[0]===239&&buffer[1]===187&&buffer[2]===191;
-    const text=new TextDecoder('utf-8',{fatal:true}).decode(isBom?buffer.subarray(3):buffer);
-    if(text.includes('\0'))return null;
-    return nodeCrypto.createHash('sha256').update(Buffer.from(text.replace(/\r\n/g,'\n'),'utf8')).digest('hex');
-  }catch(_){return null;}
-}
-// Strict UTF-8 analysis for read-only diagnosis and explicitly confirmed byte repair.
-// A format-only classification changes ONLY CRLF/LF and a leading UTF-8 BOM.
-function compareTextBytes(historical,current,limit=512*1024){
-  const a=Buffer.from(historical),b=Buffer.from(current);
-  if(a.length>limit||b.length>limit)return {kind:'unavailable',reason:'Text exceeds safe analysis size'};
-  const inspect=(bytes)=>{
-    const bom=bytes.length>=3&&bytes[0]===0xef&&bytes[1]===0xbb&&bytes[2]===0xbf;
-    const text=new TextDecoder('utf-8',{fatal:true}).decode(bom?bytes.subarray(3):bytes);
-    if(text.includes('\0'))throw Error('NUL bytes found in Markdown');
-    const crlf=(text.match(/\r\n/g)||[]).length;
-    const allLf=(text.match(/\n/g)||[]).length;
-    const singleCr=(text.match(/\r(?!\n)/g)||[]).length;
-    return {bytes:bytes.length,bom,crlf,lf:allLf-crlf,singleCr,text};
-  };
-  try{
-    const x=inspect(a),y=inspect(b);
-    const exact=a.equals(b);
-    const normalizedSame=x.text.replace(/\r\n/g,'\n')===y.text.replace(/\r\n/g,'\n');
-    const summary=(z)=>({bytes:z.bytes,bom:z.bom,crlf:z.crlf,lf:z.lf,singleCr:z.singleCr});
-    return {kind:exact?'byte-identical':normalizedSame?'format-only':'text-different',
-      historical:summary(x),current:summary(y),byteDelta:y.bytes-x.bytes,
-      onlyNewlinesAndBom:normalizedSame&&!exact};
-  }catch(err){return {kind:'unavailable',reason:String(err.message||err)};}
-}
-const lineDiff=vrLineDiff;
-function describe(current,version){
-  if(version.op==='delete')return current?'deleted-in-history':'both-absent';
-  if(!current)return 'missing-local';
-  return current===version.sha256?'same':'different';
-}
-module.exports={equivalentSha,isAncestor,parentsOf,isSyncExcludedPath,safePath,validId,validHash,manifest,heads,lineDiff,compareTextBytes,describe,HASH,GROUP,DEVICE,PACK,MAX_ENTRIES,MAX_FILE,MAX_PACK,MAX_MANIFEST};
-
-return module.exports;})();
-// END ORIGINAL disk_VRCore
-// BEGIN ORIGINAL disk_sha
+// BEGIN ORIGINAL write_sha
 function sha(bytes){return nodeCrypto.createHash('sha256').update(bytes).digest('hex');}
-// END ORIGINAL disk_sha
-// BEGIN ORIGINAL disk_uid
+// END ORIGINAL write_sha
+// BEGIN ORIGINAL write_uid
 function uid(){return nodeCrypto.randomBytes(16).toString('hex');}
-// END ORIGINAL disk_uid
-// BEGIN ORIGINAL disk_exists
+// END ORIGINAL write_uid
+// BEGIN ORIGINAL write_exists
 function exists(p){try{return nodeFs.existsSync(p);}catch(_){return false;}}
-// END ORIGINAL disk_exists
-// BEGIN ORIGINAL disk_atomicWrite
+// END ORIGINAL write_exists
+// BEGIN ORIGINAL write_atomicWrite
 function atomicWrite(name,bytes){
   const temp=name+'.partial-'+uid();
   nodeFs.mkdirSync(nodePath.dirname(name),{recursive:true});
@@ -2453,90 +2278,36 @@ function atomicWrite(name,bytes){
     return true;
   }finally{if(exists(temp))nodeFs.unlinkSync(temp);}
 }
-// END ORIGINAL disk_atomicWrite
-const C=VRCore;
-class DiskContentReader{
-constructor(groupId){this.state={groupId};this.zip=Zip;}
-// BEGIN ORIGINAL disk_readPack
-  async readPack(file,verify=true){
-    if(nodeFs.statSync(file).size>C.MAX_PACK+8*1024*1024)throw Error('Oversized ZIP on disk');
-    const bytes=nodeFs.readFileSync(file);
-    const z=await this.zip.loadAsync(bytes,{checkCRC32:false});
-    const mf=z.file(VR_CONTENT_MANIFEST);
-    if(!mf&&z.file(VR_LEGACY_MANIFEST))throw new VRRetiredZipError();
-    if(!mf||!mf._data||mf._data.uncompressedSize>C.MAX_MANIFEST)throw Error('Invalid manifest entry size');
-    const manifest=C.manifest(JSON.parse(await mf.async('string')),this.state.groupId);
-    const allowed=new Set([VR_CONTENT_MANIFEST,'files/']);
-    for(const e of manifest.entries){
-      if(e.op==='upsert'){
-        allowed.add(e.payload);
-        const zipped=z.file(e.payload);
-        if(!zipped||!zipped._data||zipped._data.uncompressedSize!==e.size)throw Error('Unexpected ZIP payload size');
-      }
-    }
-    if(Object.keys(z.files).some(name=>!allowed.has(name)))throw Error('Unexpected ZIP member');
-    if(verify){
-      for(const e of manifest.entries)if(e.op==='upsert'){
-        const data=await z.file(e.payload).async('nodebuffer');
-        if(data.length!==e.size||sha(data)!==e.sha256)throw Error('Payload hash does not match manifest');
-      }
-    }
-    return {manifest,zip:z,sha256:sha(bytes),bytes:bytes.length};
-  }
-// END ORIGINAL disk_readPack
-}
-return {Reader:DiskContentReader,atomicWrite,sha,fs:nodeFs,path:nodePath};
+// END ORIGINAL write_atomicWrite
+return {atomicWrite,sha,fs:nodeFs,path:nodePath};
 }
 
-// 9.7.0 diagnostic assembly; the unchanged original excerpts are in original-disk.js.
-const DiskRuntime=(()=>{
-  const OBS=require('obsidian'),ROOT='VaultRelay-Transfer/review-9.7.0';
-  function desktop(){if(!OBS.Platform.isDesktopApp)throw Error('本轮磁盘读写对照请在电脑测试库运行；手机和平板沿用此前命令。');}
+// 9.8.0 diagnostic assembly. Original temporary-write code lives in original-write.js.
+const WriteRuntime=(()=>{
+  const OBS=require('obsidian'),ROOT='VaultRelay-Transfer/review-9.8.0';
+  function desktop(){if(!OBS.Platform.isDesktopApp)throw Error('本轮临时写入对照请在电脑测试库运行；手机和平板沿用此前命令。');}
   class Context{
     constructor(plugin){this.plugin=plugin;this.app=plugin.app;}
-    activate(){desktop();return this.disk ||= loadOriginalDisk();}
+    activate(){desktop();return this.disk ||= loadOriginalWrite();}
     destination(relative){
       const d=this.activate(),vault=this.app.vault;
-      if(!/^VaultRelay-Transfer\/review-9\.7\.0\/(?:source\/[a-f0-9]{64}\.zip|checked\/[a-f0-9]{64}\.md)$/.test(relative))throw Error('实验副本路径无效');
+      if(!/^VaultRelay-Transfer\/review-9\.8\.0\/checked\/[a-f0-9]{64}\.md$/.test(relative))throw Error('实验副本路径无效');
       OriginalBatch.assertContent(vault,relative);OriginalOverlap.physical(this.plugin,relative);
-      const base=d.fs.realpathSync(vault.adapter.getBasePath?.()||vault.adapter.basePath);
-      const target=d.path.resolve(base,...relative.split('/'));
+      const base=d.fs.realpathSync(vault.adapter.getBasePath?.()||vault.adapter.basePath),target=d.path.resolve(base,...relative.split('/'));
       if(!target.startsWith(base+d.path.sep))throw Error('实验路径超出知识库');
       return target;
     }
-    save(relative,bytes){
-      const d=this.activate(),target=this.destination(relative);
-      const created=d.atomicWrite(target,bytes);
-      if(d.sha(d.fs.readFileSync(target))!==d.sha(bytes))throw Error('实验副本回读校验失败');
-      return {path:relative,name:relative,mtime:d.fs.statSync(target).mtimeMs,
-        detail:(created?'本次新建':'相同内容已存在，原样保留')+'；SHA-256：'+d.sha(bytes),created};
-    }
     async run(){
       desktop();
-      const vault=this.app.vault,file=vault.getAbstractFileByPath(TRANSFER);
-      if(!file||file.children)throw Error('请先用基准导出命令生成「'+TRANSFER+'」。');
-      const raw=new Uint8Array(await vault.readBinary(file));
-      if(!raw.byteLength||raw.byteLength>MAX_ARCHIVE)throw Error('基准 ZIP 为空或超过大小限制');
-      // Execute the already-passed envelope, signature, inventory, and content checks first.
-      const approved=await readSignedArchive(raw);
-      if(!approved.originalContent)throw Error('本轮请使用非空实验笔记；空笔记继续使用原有基准命令。');
-      if(approved.path!==NOTE)throw Error('本轮只处理固定实验笔记');
-      const accepted=OriginalEnvelope.acceptedManifest(raw,TEST_BASIC.groupId);
-      const bytes=accepted.files.get(CONTENT);
-      if(!bytes)throw Error('基准 ZIP 缺少正文内容包');
-      const d=this.activate(),archiveHash=d.sha(bytes),source=ROOT+'/source/'+archiveHash+'.zip';
-      this.destination(source);this.destination(ROOT+'/checked/'+approved.syncRecord.sha256+'.md');
-      const sourceRow=this.save(source,bytes);
-      const reader=new d.Reader(TEST_BASIC.groupId);
-      const rec=await reader.readPack(this.destination(source),true);
-      if(rec.sha256!==archiveHash)throw Error('实验内容包在读取前已变化');
-      const e=rec.manifest.entries[0];
-      if(rec.manifest.entries.length!==1||e.op!=='upsert'||e.path!==NOTE||e.sha256!==approved.syncRecord.sha256||rec.manifest.originDeviceId!==accepted.m.nativeSenderDeviceId)throw Error('本轮只测试基准签名包中的一篇实验笔记');
-      OriginalBatch.assertContent(vault,e.path);
-      const body=await rec.zip.file(e.payload).async('nodebuffer');
-      if(body.length!==e.size||d.sha(body)!==e.sha256)throw Error('解压正文校验失败');
-      const noteRow=this.save(ROOT+'/checked/'+e.sha256+'.md',body);
-      return {rows:[sourceRow,noteRow],sourceHash:archiveHash,bodyHash:e.sha256};
+      const vault=this.app.vault,file=vault.getAbstractFileByPath(NOTE);
+      if(!file||file.children)throw Error('请先在当前库根目录创建「'+NOTE+'」。');
+      const bytes=new Uint8Array(await vault.readBinary(file));
+      if(bytes.byteLength>MAX_NOTE)throw Error('实验笔记超过 2 MiB');
+      const d=this.activate(),digest=d.sha(bytes),relative=ROOT+'/checked/'+digest+'.md',target=this.destination(relative);
+      const created=d.atomicWrite(target,bytes);
+      if(d.sha(d.fs.readFileSync(target))!==digest)throw Error('实验副本回读校验失败');
+      return {rows:[{path:relative,name:relative,mtime:d.fs.statSync(target).mtimeMs,created,
+        detail:(created?'本次新建':'相同内容已存在，原样保留')+'；SHA-256：'+digest}],sha256:digest};
     }
   }
   function button(parent,label,run){const b=parent.createEl('button',{text:label});b.type='button';b.addEventListener('click',()=>void Promise.resolve().then(run).catch(e=>new OBS.Notice(e.message,7000)));return b;}
@@ -2544,20 +2315,15 @@ const DiskRuntime=(()=>{
     const m=new OBS.Modal(plugin.app),c=m.contentEl;
     Object.assign(m.modalEl.style,{width:'min(94vw, 1000px)',maxHeight:'90vh'});
     Object.assign(c.style,{overflowY:'auto',maxHeight:'82vh'});
-    c.createEl('h3',{text:'9.7.0 · Windows 读包与新建文件对照'});
-    if(!OBS.Platform.isDesktopApp){
-      c.createEl('p',{text:'本轮新增命令请在电脑运行。手机和平板保留此前五个命令。'});
-      button(c,'关闭',()=>m.close());m.open();return m;
-    }
-    c.createEl('p',{text:'先给「Vault Relay MD 实验.md」写入非空正文，再运行基准导出命令。点击下方按钮后读取该 ZIP、校验正文，并在实验目录保存内容包和正文副本。'});
-    c.createEl('p',{text:'实验副本保存在 '+ROOT+'。本轮测试原版磁盘读包、临时文件和新建文件流程；正文替换及备份恢复留待后续对照。'});
+    c.createEl('h3',{text:'9.8.0 · Windows 临时写入单独测试'});
+    if(!OBS.Platform.isDesktopApp){c.createEl('p',{text:'本轮新增命令请在电脑运行。手机和平板保留此前五个命令。'});button(c,'关闭',()=>m.close());m.open();return m;}
+    c.createEl('p',{text:'在库根目录创建「Vault Relay MD 实验.md」。本页读取该笔记当前字节，用原版临时写入函数保存实验副本；无需先生成 ZIP。'});
+    c.createEl('p',{text:'实验副本保存在 '+ROOT+'。本轮单独测试临时写入、校验与重命名；原五个命令保持。'});
     const status=c.createEl('p',{text:'等待明确执行。'}),result=c.createDiv(),context=new Context(plugin);let busy=false;
-    button(c,'读取 ZIP 并保存实验副本',async()=>{
+    button(c,'保存实验笔记副本',async()=>{
       if(busy)return;busy=true;
-      try{
-        const checked=await BatchRuntime.progress(plugin,'正在读包、校验并保存实验副本',()=>context.run());
-        result.empty();BatchRuntime.list(result,checked.rows);
-        status.textContent='已完成。新建 '+checked.rows.filter(r=>r.created).length+' 个实验文件；其他相同副本已保留。';
+      try{const checked=await BatchRuntime.progress(plugin,'正在保存并校验实验笔记副本',()=>context.run());
+        result.empty();BatchRuntime.list(result,checked.rows);status.textContent=checked.rows[0].created?'已新建实验副本。':'相同内容已存在，已保留原副本。';
       }finally{busy=false;}
     });
     button(c,'关闭',()=>m.close());m.open();return m;
@@ -2565,9 +2331,9 @@ const DiskRuntime=(()=>{
   return {Context,open};
 })();
 const PassedSharedHelperPlugin=module.exports;
-module.exports=class VaultRelayDiskDiagnostic extends PassedSharedHelperPlugin{
+module.exports=class VaultRelayWriteDiagnostic extends PassedSharedHelperPlugin{
   async onload(){
     await super.onload();
-    this.addCommand({id:'open-disk-diagnostic',name:'拆分排查：Windows 读包与新建文件',callback:()=>void DiskRuntime.open(this).catch(e=>new (require('obsidian').Notice)(e.message,7000))});
+    this.addCommand({id:'open-write-diagnostic',name:'拆分排查：Windows 临时写入单独测试',callback:()=>void WriteRuntime.open(this).catch(e=>new (require('obsidian').Notice)(e.message,7000))});
   }
 };

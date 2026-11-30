@@ -1,0 +1,57 @@
+{
+  "version": "9.8.0",
+  "originalVersion": "8.7.5",
+  "normalizedSourceSha256": "72e41774a3c011b74891b0b3fb37d59d54184209b9f2ad2a86547a41559cb699",
+  "baselineVersion": "9.6.0",
+  "baselinePublishedCommit": "e164835f44e0de497edd62d7f4e9d0009e29caa6",
+  "baselineRuntimeSha256": "9f4bef490fd1940d8d36007fdb22c06dc21c7d7c251e4720215c3f7171ef4e9e",
+  "failedControlVersion": "9.7.0",
+  "failedRuntimeSha256": "923f4fd20ccafe2f4d7f21bff8b092cfe0bea1a710a81e3a494108f9a4ac82bd",
+  "baselineFiles": {
+    "src/batch-adapter.js": "0c6f306637274ceee8cf932d87885561406e171ead70859921cf090a7d510f92",
+    "src/original-batch.js": "1e52aa8dee549f13600bcc367007e6391d682d7e83075e1a7aa3b7a78145b60e",
+    "src/original-content.js": "e28506c9bca51dcef67361ec4115aae4461e074a0daf146ac412445530459fa3",
+    "src/original-envelope.js": "1cf1d0a0ca56768402dfee38505b8660dee32714b4685f82d5fe096aa8e16354",
+    "src/original-overlap.js": "13531e69581fdee5cc638c40121e55636b33e9698b09adffb5529781bfaa6aa6",
+    "src/original-shared-info.js": "8b6cbe4bdf252a6b6d41477bf0b862a965b5c39c6cb9ddaeed0fe1b1c0740ca2",
+    "src/original-sync-reader.js": "2ef5fa79ef5e3a900cf437bd8a33276d2bed8cd1dc3749ac1404e53ddcdbb767",
+    "src/overlap-adapter.js": "c63f57a780aadb1cfd6567757d175813861ffb067f666c7795f2d884b9123a44",
+    "src/plugin.js": "7caecb562d699511d7b61f112f24d7420c4e66f9aebf654dd5bd019c14f15649",
+    "vendor/jszip.js": "b1f4f24aefce84a4c6786271087f84385c39ebb1c4e198244088186f4bc81b73"
+  },
+  "blocks": [
+    {
+      "id": "write_sha",
+      "startLine": 4410,
+      "endLine": 4410,
+      "sha256": "11fa43273d38cea5ef0072b8ec91285e4177ad8446705fd77347e8dbf6588a1b",
+      "extractedFile": "src/original-write.js"
+    },
+    {
+      "id": "write_uid",
+      "startLine": 4411,
+      "endLine": 4411,
+      "sha256": "32b4b738ac1616789550c9bc69951fe116831e324f00e79978bf05bdc1f4993d",
+      "extractedFile": "src/original-write.js"
+    },
+    {
+      "id": "write_exists",
+      "startLine": 4414,
+      "endLine": 4414,
+      "sha256": "89dabeb43c144041a35e7ad7f73deb867482ff5a784a1a92fb13ab111bf87342",
+      "extractedFile": "src/original-write.js"
+    },
+    {
+      "id": "write_atomicWrite",
+      "startLine": 4415,
+      "endLine": 4428,
+      "sha256": "c75a994453272b3c4e6c17ffc17dbf032441eed47389674bbe87134e0796a26f",
+      "extractedFile": "src/original-write.js"
+    }
+  ],
+  "newOriginalUnitCount": 4,
+  "cumulativeOriginalExcerptCount": 51,
+  "newAssembly": "src/write-adapter.js",
+  "scope": "Original atomicWrite plus sha/uid/exists only, with an explicit desktop command that saves the fixed current Markdown note bytes in a guarded isolated directory. No newly added VRCore/readPack or original backup/replacement/restore implementation. Passed 9.6 ZIP and mobile functionality remain an exact prefix.",
+  "formalScan": "pending"
+}
