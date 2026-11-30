@@ -1,3 +1,9 @@
+# 9.19.0
+
+- Restore the full Vault Relay console, settings, incremental sync, review, privacy, history and cross-vault copy.
+- Route Windows vault staging writes through the vault adapter and verify the bytes before publication.
+- Verify zero-byte notes in the current incremental package format.
+
 # 9.18.0 控制台和高级操作验证
 
 - 从控制台进入增量生成、下载扫描、审核和高级操作。

@@ -8,11 +8,3 @@ VaultRelay-Transfer/
 .obsidian/
 node_modules/
 results/
-
-tests/.batch-*/
-tests/.overlap-*/
-
-tests/.helpers-*/
-
-tests/.temp-stage-*/
-tests/.desktop-pack-*/
