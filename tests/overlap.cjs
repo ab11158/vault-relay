@@ -12,7 +12,7 @@ for(const block of record.blocks){
   assert.equal(original.split(begin).length,2);assert.equal(original.split(end).length,2);
   assert.equal(hash(original.slice(original.indexOf(begin)+begin.length,original.indexOf(end))),block.sha256);
 }
-for(const name of ['loadNativeWindows','VRMergeModule','const VREngine','function atomicWrite','writeVault(p,bytes,expected)'])assert(!main.includes(name),'native Windows engine remains excluded: '+name);
+for(const name of ['loadNativeWindows','VRMergeModule','const VREngine','function atomicWrite','writeVault(p,bytes,expected)'])assert(!main.slice(0,main.indexOf('\n// 9.7.0 exact Windows')).includes(name),'native Windows engine remains excluded from preserved 9.6 prefix: '+name);
 class Element{
   constructor(tag,opts={}){this.tag=tag;this.text=opts.text||'';this.children=[];this.events={};this.style={};this.attrs={};}
   get textContent(){return this.text+this.children.map(e=>e.textContent).join('');}
@@ -48,7 +48,7 @@ const temp=fs.mkdtempSync(path.join(__dirname,'.overlap-'));
 const collect=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?collect(path.join(dir,e.name)):[path.relative(temp,path.join(dir,e.name))+':'+hash(fs.readFileSync(path.join(dir,e.name)))]).sort();
 async function host(desktop,ios=false){
   const type=load(desktop,ios),plugin=new type.Type();plugin.app={modals:[],vault:{adapter:{getBasePath:()=>temp}}};await plugin.onload();
-  assert.equal(plugin.commands.size,5);assert.equal(plugin.saved,0);assert.deepEqual(plugin.data,plugin.existing);
+  assert.equal(plugin.commands.size,6);assert.equal(plugin.saved,0);assert.deepEqual(plugin.data,plugin.existing);
   assert(!type.loaded.some(n=>n!=='obsidian'),'Node helpers are lazy');return {type,plugin,...type.Type.probe};
 }
 (async()=>{

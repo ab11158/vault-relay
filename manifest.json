@@ -1,9 +1,9 @@
 {
   "id": "vault-relay-mix",
   "name": "Vault Relay Mix",
-  "version": "9.6.0",
+  "version": "9.7.0",
   "minAppVersion": "1.5.0",
-  "description": "Diagnostic shared-helper control: passed 9.5 runtime plus original physical-path guard and text diff in an explicit read-only test entry.",
+  "description": "Diagnostic Windows ZIP reader and immutable file creation control, preserving the passed 9.6 runtime and isolating note replacement and restoration.",
   "author": "Vault Relay",
   "authorUrl": "https://github.com/ab11158",
   "isDesktopOnly": false,

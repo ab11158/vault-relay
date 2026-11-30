@@ -1,0 +1,100 @@
+{
+  "version": "9.7.0",
+  "originalVersion": "8.7.5",
+  "normalizedSourceSha256": "72e41774a3c011b74891b0b3fb37d59d54184209b9f2ad2a86547a41559cb699",
+  "baselineVersion": "9.6.0",
+  "baselinePublishedCommit": "e164835f44e0de497edd62d7f4e9d0009e29caa6",
+  "baselineRuntimeSha256": "9f4bef490fd1940d8d36007fdb22c06dc21c7d7c251e4720215c3f7171ef4e9e",
+  "baselineFiles": {
+    "src/batch-adapter.js": "0c6f306637274ceee8cf932d87885561406e171ead70859921cf090a7d510f92",
+    "src/original-batch.js": "1e52aa8dee549f13600bcc367007e6391d682d7e83075e1a7aa3b7a78145b60e",
+    "src/original-content.js": "e28506c9bca51dcef67361ec4115aae4461e074a0daf146ac412445530459fa3",
+    "src/original-envelope.js": "1cf1d0a0ca56768402dfee38505b8660dee32714b4685f82d5fe096aa8e16354",
+    "src/original-overlap.js": "13531e69581fdee5cc638c40121e55636b33e9698b09adffb5529781bfaa6aa6",
+    "src/original-shared-info.js": "8b6cbe4bdf252a6b6d41477bf0b862a965b5c39c6cb9ddaeed0fe1b1c0740ca2",
+    "src/original-sync-reader.js": "2ef5fa79ef5e3a900cf437bd8a33276d2bed8cd1dc3749ac1404e53ddcdbb767",
+    "src/overlap-adapter.js": "c63f57a780aadb1cfd6567757d175813861ffb067f666c7795f2d884b9123a44",
+    "src/plugin.js": "7caecb562d699511d7b61f112f24d7420c4e66f9aebf654dd5bd019c14f15649",
+    "vendor/jszip.js": "b1f4f24aefce84a4c6786271087f84385c39ebb1c4e198244088186f4bc81b73"
+  },
+  "blocks": [
+    {
+      "id": "disk_VR_CONTENT_MANIFEST",
+      "startLine": 132,
+      "endLine": 132,
+      "sha256": "39db6b3cc66cdc398f6c9ec98dda98f2cc7161aac3ccc9485b1dcfa19141b12b",
+      "extractedFile": "src/original-disk.js",
+      "previouslyPresent": true
+    },
+    {
+      "id": "disk_VR_LEGACY_MANIFEST",
+      "startLine": 134,
+      "endLine": 134,
+      "sha256": "d75ba130b53c6d309212101c67a3098f10c0cbd1a4529c38a327581ed3c157f1",
+      "extractedFile": "src/original-disk.js",
+      "previouslyPresent": true
+    },
+    {
+      "id": "disk_VRRetiredZipError",
+      "startLine": 135,
+      "endLine": 137,
+      "sha256": "2df1085e75cb2e588751ad61d1926cfa04ad52a55845e74e057ac112d15f47c4",
+      "extractedFile": "src/original-disk.js",
+      "previouslyPresent": true
+    },
+    {
+      "id": "disk_VRCore",
+      "startLine": 4151,
+      "endLine": 4311,
+      "sha256": "947c253b40337faed91fe3756312c9a08d25fa27ad7985ed79c5c999653bf232",
+      "extractedFile": "src/original-disk.js",
+      "previouslyPresent": false
+    },
+    {
+      "id": "disk_sha",
+      "startLine": 4410,
+      "endLine": 4410,
+      "sha256": "11fa43273d38cea5ef0072b8ec91285e4177ad8446705fd77347e8dbf6588a1b",
+      "extractedFile": "src/original-disk.js",
+      "previouslyPresent": false
+    },
+    {
+      "id": "disk_uid",
+      "startLine": 4411,
+      "endLine": 4411,
+      "sha256": "32b4b738ac1616789550c9bc69951fe116831e324f00e79978bf05bdc1f4993d",
+      "extractedFile": "src/original-disk.js",
+      "previouslyPresent": false
+    },
+    {
+      "id": "disk_exists",
+      "startLine": 4414,
+      "endLine": 4414,
+      "sha256": "89dabeb43c144041a35e7ad7f73deb867482ff5a784a1a92fb13ab111bf87342",
+      "extractedFile": "src/original-disk.js",
+      "previouslyPresent": false
+    },
+    {
+      "id": "disk_atomicWrite",
+      "startLine": 4415,
+      "endLine": 4428,
+      "sha256": "c75a994453272b3c4e6c17ffc17dbf032441eed47389674bbe87134e0796a26f",
+      "extractedFile": "src/original-disk.js",
+      "previouslyPresent": false
+    },
+    {
+      "id": "disk_readPack",
+      "startLine": 4583,
+      "endLine": 4607,
+      "sha256": "d6989a3eae3a4c48ec66ec910b02ba5ab6ba194bda61e98d198d1454fc0b8223",
+      "extractedFile": "src/original-disk.js",
+      "previouslyPresent": false
+    }
+  ],
+  "newOriginalUnitCount": 6,
+  "repeatedKnownUnitCount": 3,
+  "cumulativeOriginalExcerptCount": 53,
+  "newAssembly": "src/disk-adapter.js",
+  "scope": "Exact VRCore and sha/uid/exists/atomicWrite/readPack; explicit desktop command validates the baseline signed ZIP, persists its content ZIP and immutable extracted Markdown copy inside an isolated transfer directory. No original writeVault, privateBackup, writeImported, restoreFormatOnly, full VREngine, or configuration destination.",
+  "formalScan": "pending"
+}

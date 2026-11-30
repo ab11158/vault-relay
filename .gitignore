@@ -11,3 +11,5 @@ results/
 
 tests/.batch-*/
 tests/.overlap-*/
+
+tests/.disk-*/
