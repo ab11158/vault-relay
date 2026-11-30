@@ -13,7 +13,7 @@ module.exports = async ({host, picked, first, NOTE}) => {
   assert.equal(record.version, '9.0.0');
   assert.equal(manifest.id, 'vault-relay-mix');
   assert.equal(manifest.name, 'Vault Relay Mix');
-  assert.equal(manifest.version, '9.15.0');
+  assert.equal(manifest.version, '9.16.0');
   assert(!/obsidian/i.test(manifest.description), 'manifest description must omit the host application name');
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
   assert.equal(versions[manifest.version], manifest.minAppVersion);
@@ -29,7 +29,7 @@ module.exports = async ({host, picked, first, NOTE}) => {
   for (const directory of ['src', 'vendor']) {
     for (const file of fs.readdirSync(path.join(root, directory))) {
       assert(Object.hasOwn(record.unchangedFiles, `${directory}/${file}`)||
-        ['src/original-batch.js','src/batch-adapter.js','src/original-overlap.js','src/overlap-adapter.js','src/original-helpers.js','src/helpers-adapter.js','src/original-temp-stage.js','src/temp-stage-adapter.js','src/original-desktop-pack.js','src/desktop-pack-adapter.js','src/original-history-writers.js','src/history-write-adapter.js'].includes(`${directory}/${file}`),
+        ['src/original-batch.js','src/batch-adapter.js','src/original-overlap.js','src/overlap-adapter.js','src/original-helpers.js','src/helpers-adapter.js','src/original-temp-stage.js','src/temp-stage-adapter.js','src/original-desktop-pack.js','src/desktop-pack-adapter.js','src/original-history-writers.js','src/history-write-adapter.js','src/original-download-discovery.js','src/download-experiment.js'].includes(`${directory}/${file}`),
         'only the recorded batch additions may extend the passed source');
     }
   }
@@ -47,7 +47,7 @@ module.exports = async ({host, picked, first, NOTE}) => {
   const store = {value:structuredClone(previous), saves:[]};
   const receiver = await host(store);
   assert.equal(store.saves.length, 0, 'loading the existing plugin ID must not rewrite its settings');
-  assert.equal(receiver.plugin.commands.size, 9, 'the eight passed commands and history write entry are exposed');
+  assert.equal(receiver.plugin.commands.size, 10, 'the nine passed commands and download entry are exposed');
   await receiver.plugin.importArchive(picked(first));
   assert(receiver.files.has(NOTE));
   await receiver.plugin.exportArchive();

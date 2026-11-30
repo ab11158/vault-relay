@@ -1,0 +1,32 @@
+{
+  "version": "9.16.0",
+  "parentMainSha256": "995b96053c658dfe54f395fc29f684483c86fff1c4208a6a2470b97b04fc0693",
+  "referenceNormalizedSha256": "72e41774a3c011b74891b0b3fb37d59d54184209b9f2ad2a86547a41559cb699",
+  "ranges": [
+    {
+      "start": 302,
+      "end": 386,
+      "label": "Windows discovery",
+      "sha256": "950dbaf6f716a06daa32f8c131190864a43ffbef7014f97906502d656f952ac3"
+    },
+    {
+      "start": 10037,
+      "end": 10052,
+      "label": "Android source path",
+      "sha256": "9e2e8cac99d1ef122c8838374713b9a3cb8216f1155fa2810bf78e2a60701ebd"
+    },
+    {
+      "start": 10259,
+      "end": 10441,
+      "label": "Android system file interface",
+      "sha256": "bf4c2000b0b8cde9381161cf066a02605a3c5ecdca826573096814bc0acc79bf"
+    },
+    {
+      "start": 684,
+      "end": 687,
+      "label": "Incremental ZIP name",
+      "sha256": "5811e29a62eea39005c78a15b721850b7d0d3674fd6fc5458750742f7a8a2d09"
+    }
+  ],
+  "adaptation": "Native Android methods receive the existing transport size limit and exact byte buffer in place of Bridge dependency."
+}
