@@ -10,17 +10,19 @@ const note='Vault Relay MD 实验.md';
 const knownName='VR-Grp1Win1-202611300001-00123456789abc.zip';
 const old=Date.now()-60000;
 class El {
-  constructor(label=''){this.label=label;this.children=[];this.handlers={};this.style={};}
+  constructor(label=''){this.label=label;this.children=[];this.handlers={};this.style={};this.attrs={};}
   createEl(tag,opts={}){const e=new El(opts.text);e.tag=tag;this.children.push(e);return e;}
   createDiv(){return this.createEl('div');}
   addEventListener(key,fn){this.handlers[key]=fn;}
   empty(){this.children=[];}
   remove(){}
   removeAttribute(){}
-  setAttribute(){}
+  setAttribute(key,value){this.attrs[key]=value;}
+  getAttribute(key){return this.attrs[key];}
+  querySelectorAll(selector){const key=selector.slice(1,-1);return this.children.flatMap(c=>[...(key in c.attrs?[c]:[]),...c.querySelectorAll(selector)]);}
   find(label){return this.label===label?this:this.children.map(c=>c.find(label)).find(Boolean);}
   all(tag){return this.children.flatMap(c=>[...(c.tag===tag?[c]:[]),...c.all(tag)]);}
-  async click(){await this.handlers.click({});}
+  async click(event={}){await this.handlers.click(event);}
 }
 async function host(platform,{storage={},data={},drives=[]}={}){
   const base=fs.mkdtempSync(path.join(os.tmpdir(),'relay916-'));
@@ -46,7 +48,7 @@ async function host(platform,{storage={},data={},drives=[]}={}){
     }};
   if(desktop)Object.assign(sandbox,{Buffer,setImmediate,process:{platform:'win32'}});
   if(android)sandbox.Capacitor={Plugins:{Filesystem:native}};
-  vm.runInNewContext(main+'\nmodule.exports.probe={DownloadExperiment,OriginalEnvelope,Zip,TEST_BASIC};',sandbox,{filename:'main.js'});
+  vm.runInNewContext(main+'\nmodule.exports.probe={DownloadExperiment,OriginalEnvelope,Zip,TEST_BASIC,ReviewExperiment,DesktopPackRuntime};',sandbox,{filename:'main.js'});
   const Type=sandbox.module.exports,plugin=new Type();
   const put=(p,b)=>{fs.mkdirSync(path.dirname(abs(p)),{recursive:true});fs.writeFileSync(abs(p),b);fs.utimesSync(abs(p),old/1000,old/1000);};
   const get=p=>fs.readFileSync(abs(p));
@@ -57,13 +59,14 @@ async function host(platform,{storage={},data={},drives=[]}={}){
   const adapter={getBasePath:()=>base,exists:async p=>fs.existsSync(abs(p)),stat,list,readBinary:async p=>Uint8Array.from(get(p)).buffer};
   const vault={configDir:'.obsidian',adapter,getAbstractFileByPath:getFile,read:async f=>get(f.path).toString('utf8'),
     readBinary:f=>adapter.readBinary(f.path),createBinary:async(p,b)=>{assert(!fs.existsSync(abs(p)));put(p,Buffer.from(b));return getFile(p);},
-    modifyBinary:async(f,b)=>put(f.path,Buffer.from(b)),createFolder:async p=>fs.mkdirSync(abs(p))};
-  plugin.app={vault};await plugin.onload();assert.equal(plugin.commands.size,10);assert.equal(saved.length,0);
+    modifyBinary:async(f,b)=>put(f.path,Buffer.from(b)),createFolder:async p=>fs.mkdirSync(abs(p)),delete:async f=>fs.unlinkSync(abs(f.path))};
+  plugin.app={vault};await plugin.onload();assert.equal(plugin.commands.size,11);assert.equal(saved.length,0);
   const context=new Type.probe.DownloadExperiment.Context(plugin);
   return {base,abs,get,put,plugin,context,saved,mods,listCalls,localNames,...Type.probe};
 }
+module.exports={host,sha,note,main,picker};
 function picker(name,bytes){return {source:'picker',name,file:{size:bytes.length,arrayBuffer:async()=>Uint8Array.from(bytes).buffer}};}
-(async()=>{
+if(require.main===module)(async()=>{
   const sender=await host('desktop');
   sender.put(note,'First version.');
   const firstPath=await sender.context.exportFixture(), firstName=path.basename(firstPath), first=sender.get(firstPath);

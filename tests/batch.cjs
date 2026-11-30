@@ -143,7 +143,7 @@ async function stage(h,p){return h.p.stage(await h.p.inspect(p.bytes,p.name));}
   for(const h of [phone,pad]){
     const plugin=new h.type.Type(h.p.app);let saved=clone(original),writes=0;
     plugin.loadData=async()=>clone(saved);plugin.saveData=async data=>{saved=clone(data);writes++;};
-    await plugin.onload();assert.equal(plugin.commands.size,10);assert.equal(writes,0);
+    await plugin.onload();assert.equal(plugin.commands.size,11);assert.equal(writes,0);
     h.p=plugin.batchContext();plugin.commands.get('open-batch-diagnostic')();
     await new Promise(resolve=>setTimeout(resolve,0));assert(plugin.app.openedModals.at(-1).isOpen);
     h.install=plugin;h.persisted=()=>saved;
