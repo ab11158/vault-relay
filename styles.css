@@ -1,0 +1,2 @@
+.vr918-actions {display:flex;flex-wrap:wrap;gap:.5rem;margin-block:.75rem;}
+.vr73-note-zoom .workspace-leaf-content[data-type=markdown] :is(.markdown-preview-view,.markdown-source-view) {touch-action:pan-x pan-y;zoom:var(--vr73-note-scale,1)}

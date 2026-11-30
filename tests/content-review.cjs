@@ -68,7 +68,8 @@ async function ordinary(sender,receiver){
   assert.equal(c.saved.log.at(-1).action,'skip');
   return {first,second};
 }
-(async()=>{
+module.exports={fixture,stage,choose,picked};
+if(require.main===module)(async()=>{
   const sender=await host('desktop'), receiver=await host('android'), other=await host('ipad');
   const {first,second}=await ordinary(sender,receiver);
   const otherContext=other.plugin.reviewContext();

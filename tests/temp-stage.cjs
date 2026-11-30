@@ -55,7 +55,7 @@ async function host(desktop=true,ios=false,{fsOverride=fs,cryptoOverride,missing
     events.push('api-finish');
   };
   const vault={configDir:'.obsidian',getAbstractFileByPath:file,readBinary:async f=>new Uint8Array(fs.readFileSync(abs(f.path))).buffer,adapter};
-  plugin.app={vault,modals:[]};await plugin.onload();assert.equal(plugin.commands.size,11);assert.equal(saves,0);assert(loaded.every(x=>['obsidian','stream'].includes(x)),'new Node helpers stay lazy');
+  plugin.app={vault,modals:[]};await plugin.onload();assert.equal(plugin.commands.size,12);assert.equal(saves,0);assert(loaded.every(x=>['obsidian','stream'].includes(x)),'new Node helpers stay lazy');
   return {base,abs,put,vault,plugin,Type,loaded,notices,writes,saves:()=>saves,...Type.probe};
 }
 const wait=async(predicate)=>{for(let i=0;i<1000&&!predicate();i++)await new Promise(r=>setTimeout(r,5));assert(predicate(),'operation completed');};

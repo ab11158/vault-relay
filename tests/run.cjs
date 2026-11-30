@@ -472,5 +472,6 @@ async function verify(label, desktop) {
   execFileSync(process.execPath, ['tests/desktop-pack.cjs'], {cwd:root, stdio:'inherit'});
   execFileSync(process.execPath, ['tests/download-group.cjs'], {cwd:root, stdio:'inherit'});
   execFileSync(process.execPath, ['tests/content-review.cjs'], {cwd:root, stdio:'inherit'});
+  execFileSync(process.execPath, ['tests/advanced.cjs'], {cwd:root, stdio:'inherit'});
   console.log('PASS reproducible main.js build');
 })().catch(error => { console.error(error); process.exitCode = 1; });

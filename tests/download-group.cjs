@@ -48,7 +48,7 @@ async function host(platform,{storage={},data={},drives=[]}={}){
     }};
   if(desktop)Object.assign(sandbox,{Buffer,setImmediate,process:{platform:'win32'}});
   if(android)sandbox.Capacitor={Plugins:{Filesystem:native}};
-  vm.runInNewContext(main+'\nmodule.exports.probe={DownloadExperiment,OriginalEnvelope,Zip,TEST_BASIC,ReviewExperiment,DesktopPackRuntime};',sandbox,{filename:'main.js'});
+  vm.runInNewContext(main+'\nmodule.exports.probe={DownloadExperiment,OriginalEnvelope,Zip,TEST_BASIC,ReviewExperiment,DesktopPackRuntime,AdvancedRuntime,VR73Zoom};',sandbox,{filename:'main.js'});
   const Type=sandbox.module.exports,plugin=new Type();
   const put=(p,b)=>{fs.mkdirSync(path.dirname(abs(p)),{recursive:true});fs.writeFileSync(abs(p),b);fs.utimesSync(abs(p),old/1000,old/1000);};
   const get=p=>fs.readFileSync(abs(p));
@@ -57,12 +57,18 @@ async function host(platform,{storage={},data={},drives=[]}={}){
   const list=async p=>{const entries=fs.readdirSync(abs(p),{withFileTypes:true});const make=q=>p?p+'/'+q.name:q.name;
     return {files:entries.filter(x=>x.isFile()).map(make),folders:entries.filter(x=>x.isDirectory()).map(make)};};
   const adapter={getBasePath:()=>base,exists:async p=>fs.existsSync(abs(p)),stat,list,readBinary:async p=>Uint8Array.from(get(p)).buffer};
-  const vault={configDir:'.obsidian',adapter,getAbstractFileByPath:getFile,read:async f=>get(f.path).toString('utf8'),
+  const enumerate=(folder='')=>fs.readdirSync(abs(folder),{withFileTypes:true}).flatMap(entry=>{
+    const name=folder?folder+'/'+entry.name:entry.name;
+    if(entry.isDirectory())return enumerate(name);
+    if(!entry.isFile())return [];
+    const stat=fs.statSync(abs(name));return [{path:name,stat:{size:stat.size,mtime:stat.mtimeMs}}];
+  });
+  const vault={getName:()=>platform,getFiles:()=>enumerate(),configDir:'.obsidian',adapter,getAbstractFileByPath:getFile,read:async f=>get(f.path).toString('utf8'),
     readBinary:f=>adapter.readBinary(f.path),createBinary:async(p,b)=>{assert(!fs.existsSync(abs(p)));put(p,Buffer.from(b));return getFile(p);},
     modifyBinary:async(f,b)=>put(f.path,Buffer.from(b)),createFolder:async p=>fs.mkdirSync(abs(p)),delete:async f=>fs.unlinkSync(abs(f.path))};
-  plugin.app={vault};await plugin.onload();assert.equal(plugin.commands.size,11);assert.equal(saved.length,0);
+  plugin.app={vault};await plugin.onload();assert.equal(plugin.commands.size,12);assert.equal(saved.length,0);
   const context=new Type.probe.DownloadExperiment.Context(plugin);
-  return {base,abs,get,put,plugin,context,saved,mods,listCalls,localNames,...Type.probe};
+  return {base,abs,get,put,plugin,context,saved,mods,listCalls,localNames,document:sandbox.document,...Type.probe};
 }
 module.exports={host,sha,note,main,picker};
 function picker(name,bytes){return {source:'picker',name,file:{size:bytes.length,arrayBuffer:async()=>Uint8Array.from(bytes).buffer}};}

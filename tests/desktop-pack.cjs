@@ -53,7 +53,7 @@ async function host(desktop=true,ios=false,{fsOverride=fs,cryptoOverride,missing
     vault.create=async(p,text)=>{events.push('create'); await fs.promises.writeFile(abs(p), text, {flag:'wx'}); return file(p);};
     vault.modify=async(f,text)=>{events.push('modify'); await fs.promises.writeFile(abs(f.path),text);};
   }
-  plugin.app={vault,modals:[]};await plugin.onload();assert.equal(plugin.commands.size,11);assert.equal(saves,0);assert(loaded.every(x=>['obsidian','stream'].includes(x)),'new Node helpers stay lazy');
+  plugin.app={vault,modals:[]};await plugin.onload();assert.equal(plugin.commands.size,12);assert.equal(saves,0);assert(loaded.every(x=>['obsidian','stream'].includes(x)),'new Node helpers stay lazy');
   return {base,abs,put,vault,plugin,Type,loaded,notices,writes,saves:()=>saves,...Type.probe};
 }
 const wait=async(predicate)=>{for(let i=0;i<1000&&!predicate();i++)await new Promise(r=>setTimeout(r,5));assert(predicate(),'operation completed');};
