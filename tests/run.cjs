@@ -466,5 +466,6 @@ async function verify(label, desktop) {
   await verify('desktop environment', true);
   await verify('mobile environment without Node globals', false);
   execFileSync(process.execPath, ['tests/batch.cjs'], {cwd:root, stdio:'inherit'});
+  execFileSync(process.execPath, ['tests/overlap.cjs'], {cwd:root, stdio:'inherit'});
   console.log('PASS reproducible main.js build');
 })().catch(error => { console.error(error); process.exitCode = 1; });

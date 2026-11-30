@@ -10,3 +10,4 @@ node_modules/
 results/
 
 tests/.batch-*/
+tests/.overlap-*/
