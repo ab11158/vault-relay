@@ -42,7 +42,7 @@ async function host(desktop=true,ios=false,{fsOverride=readOnlyFs,missingBase=fa
   const Type=sandbox.module.exports,plugin=new Type(),file=p=>{if(!fs.existsSync(abs(p)))return null;return fs.statSync(abs(p)).isDirectory()?{path:p,children:[]}:new TFile(p);};
   const put=async(p,bytes)=>{fs.mkdirSync(path.dirname(abs(p)),{recursive:true});fs.writeFileSync(abs(p),bytes);};
   const vault={configDir:'.obsidian',getAbstractFileByPath:file,readBinary:async f=>new Uint8Array(fs.readFileSync(abs(f.path))).buffer,adapter:{getBasePath:()=>missingBase?'relative':base}};
-  plugin.app={vault,modals:[]};await plugin.onload();assert.equal(plugin.commands.size,8);assert.equal(saves,0);assert(loaded.every(x=>['obsidian','stream'].includes(x)),'new Node helpers stay lazy');
+  plugin.app={vault,modals:[]};await plugin.onload();assert.equal(plugin.commands.size,9);assert.equal(saves,0);assert(loaded.every(x=>['obsidian','stream'].includes(x)),'new Node helpers stay lazy');
   return {base,abs,put,vault,plugin,Type,loaded,notices,saves:()=>saves,...Type.probe};
 }
 const wait=async(predicate)=>{for(let i=0;i<1000&&!predicate();i++)await new Promise(r=>setTimeout(r,5));assert(predicate(),'operation completed');};

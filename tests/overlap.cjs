@@ -48,7 +48,7 @@ const temp=fs.mkdtempSync(path.join(__dirname,'.overlap-'));
 const collect=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?collect(path.join(dir,e.name)):[path.relative(temp,path.join(dir,e.name))+':'+hash(fs.readFileSync(path.join(dir,e.name)))]).sort();
 async function host(desktop,ios=false){
   const type=load(desktop,ios),plugin=new type.Type();plugin.app={modals:[],vault:{adapter:{getBasePath:()=>temp}}};await plugin.onload();
-  assert.equal(plugin.commands.size,8);assert.equal(plugin.saved,0);assert.deepEqual(plugin.data,plugin.existing);
+  assert.equal(plugin.commands.size,9);assert.equal(plugin.saved,0);assert.deepEqual(plugin.data,plugin.existing);
   assert(!type.loaded.some(n=>n!=='obsidian'),'Node helpers are lazy');return {type,plugin,...type.Type.probe};
 }
 (async()=>{

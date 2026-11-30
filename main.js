@@ -2684,3 +2684,268 @@ module.exports = class DesktopPackTestPlugin extends PassedTemporaryStagePlugin 
       callback: () => { DesktopPackRuntime.open(this); }});
   }
 };
+
+// Vault-bound adaptations of original Windows publication and confirmed import.
+function loadHistoryWriters() {
+  const {sha,uid,path:nodePath}=loadOriginalHelpers();
+  const C=OriginalBatch.mobile().core;
+  const VR_CONTENT_MANIFEST='vaultrelay-content.json';
+  const utc=clock=>new Date(clock()).toISOString();
+  const stamp=clock=>utc(clock).replace(/[-:.]/g,'');
+  return async function publishVersions(parts,{kind='manual-merge'}={}){
+    if(this.publishing)throw Error('Version publication already in progress');
+    this.publishing=true;
+    try{
+      const current=await this.scanCatalog();
+      if(current.warnings.length)throw Error('Historical catalog contains damaged or unverified ZIPs');
+      if(!parts.length||parts.length>40)throw Error('Invalid publication size');
+      const paths=new Set();
+      for(const item of parts){
+        C.safePath(item.path);
+        this.notePath(item.path);
+        if(paths.has(item.path))throw Error('Duplicate published path');
+        paths.add(item.path);
+        if(!Buffer.isBuffer(item.bytes)||item.bytes.length>C.MAX_FILE)
+          throw Error('File exceeds allowed publication size');
+        if(item.parentVersionId&&
+           !current.byPath[item.path]?.some(v=>v.versionId===item.parentVersionId))
+          throw Error('Chosen parent version is missing');
+      }
+      for (const item of parts) {
+        if ((item.mergeParents || []).some(id => !current.byPath[item.path]?.some(v => v.versionId === id)))
+          throw Error('Chosen merge parent version is missing');
+      }
+      const seq=Math.max(this.state.seq||0,
+        ...current.packages.filter(x=>x.originDeviceId===this.state.deviceId).map(x=>x.originSeq))+1;
+      const packId=uid(),zip=new this.zip(),entries=[];
+      for(const item of parts){
+        const n=String(entries.length+1).padStart(4,'0');
+        const e={path:item.path,versionId:`${packId}:${n}`,parentVersionId:item.parentVersionId||null,
+          mergeParents:item.mergeParents||[],op:'upsert',eventAtUtc:utc(this.clock),
+          baseSha256:item.baseSha256||null,sha256:sha(item.bytes),size:item.bytes.length,
+          payload:`files/${n}.bin`};
+        zip.file(e.payload,item.bytes,{binary:true,compression:'DEFLATE',compressionOptions:{level:3}});
+        entries.push(e);
+      }
+      const manifest={format:'vaultrelay.content.v2',vaultGroupId:this.state.groupId,packId,
+        originDeviceId:this.state.deviceId,originName:this.state.displayName||this.state.deviceId,
+        originSeq:seq,createdAtUtc:utc(this.clock),entries};
+      C.manifest(manifest,this.state.groupId);
+      zip.file(VR_CONTENT_MANIFEST,JSON.stringify(manifest,null,2));
+      const bytes=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE',compressionOptions:{level:3}});
+      if(bytes.length>C.MAX_PACK)throw Error('Published ZIP too large');
+      const name=`${stamp(this.clock)}__${this.state.deviceId}__${String(seq).padStart(8,'0')}__${packId.slice(0,8)}.zip`;
+      const dest=nodePath.join(this.dirs(true).content,name);
+      const writtenSha = await this.writeArtifact(dest,bytes);
+      const verified=await this.readPack(dest,true);
+      if(verified.manifest.packId!==packId||verified.sha256!==writtenSha)throw Error('Written ZIP did not verify');
+      const equivalent = new Map();
+      for (const item of parts) equivalent.set(item.path, await C.equivalentSha(item.bytes, item.path));
+      this.state.seq=seq;
+      for(const e of entries){
+        this.state.known[e.path]={op:'upsert',sha256:e.sha256,
+          equivalentSha:equivalent.get(e.path),
+          versionId:e.versionId,at:e.eventAtUtc};
+        if(this.state.authorizedRestores?.[e.path])delete this.state.authorizedRestores[e.path];
+      }
+      this.state.lastOperation={kind,at:this.clock(),zip:name,paths:[...paths]};
+      this.state.schedule.lastContentAt=this.clock();
+      await this.persist();
+      return {pack:name,entries};
+    }finally{this.publishing=false;}
+  }
+}
+function loadHistoryImport() {
+  const {sha}=loadOriginalHelpers();
+  async function writeImported(path,bytes,expected){
+    const current=this.noteDigest(path);
+    if(current!==expected)throw Error('Local file changed during download: '+path);
+    const backupPath=current!==null?await this.privateBackup(path,expected):null;
+    if(this.noteDigest(path)!==expected)throw Error('Local file changed during write: '+path);
+    const destination=this.notePath(path);
+    const file=this.vault.getAbstractFileByPath(destination);
+    if(current===null)await OriginalContent.create(this.vault,destination,bytes);
+    else{
+      if(!file||file.children)throw Error('文件列表尚未就绪，请重新审核：'+path);
+      if(this.noteDigest(path)!==expected)throw Error('Local file changed during write: '+path);
+      await OriginalContent.modify(this.vault,file,bytes);
+    }
+    if(this.noteDigest(path)!==sha(bytes))throw Error('Local write verification failed');
+    return {backupPath,sha256:sha(bytes)};
+  }
+  return writeImported;
+}
+
+// 9.15.0 validates history publication and backup-before-overwrite on generated fixtures.
+const HistoryWriteRuntime = (() => {
+  const OBS = require('obsidian');
+  const ROOT = 'VaultRelay-Transfer/review-9.15.0';
+  const NOTE = '历史写入实验.md';
+  const ZIP_NAME = /^\d{8}T\d{9}Z__vr-9015000000000000__\d{8}__[a-f0-9]{8}\.zip$/;
+  const FIRST = '实验历史版本\n';
+  const SECOND = '实验分支版本\n';
+  const LOCAL = '等待备份的本机实验原稿\n';
+  const MERGED = '实验合并版本\n';
+
+  class Context extends DesktopPackRuntime.Context {
+    constructor(plugin) {
+      super(plugin);
+      if (!OBS.Platform.isDesktopApp) throw Error('请在电脑测试库运行。');
+      this.disk = loadOriginalTempStage();
+      this.root = ROOT + '/' + loadOriginalHelpers().uid();
+      this.state = {
+        groupId: 'vg-9015000000000000', deviceId: 'vr-9015000000000000',
+        displayName: 'Windows history test', seq: 0, known: {}, schedule: {}
+      };
+    }
+
+    dirs() { return {content: this.absolute(this.root + '/content')}; }
+    notePath(relative) {
+      if (relative !== NOTE) throw Error('实验只允许写入独立测试笔记');
+      return this.root + '/' + NOTE;
+    }
+
+    vaultFile(relative) { return this.absolute(this.notePath(relative)); }
+
+    noteDigest(relative) {
+      const target = this.vaultFile(relative);
+      const {fs, sha} = this.disk;
+      return fs.existsSync(target) ? sha(fs.readFileSync(target)) : null;
+    }
+
+    approvedArtifact(target) {
+      const {path} = this.disk;
+      const name = path.basename(target);
+      const parent = ZIP_NAME.test(name) ? 'content' : name === 'local-original.bin' ? 'backups' : null;
+      if (!parent) throw Error('实验文件类型无效');
+      const relative = this.root + '/' + parent + '/' + name;
+      if (target !== this.absolute(relative)) throw Error('实验写入目标无效');
+      return relative;
+    }
+
+    async writeArtifact(target, bytes) {
+      const relative = this.approvedArtifact(target);
+      const {fs, sha, stageTemporary} = this.disk;
+      const adapter = this.vault.adapter;
+      const digest = sha(bytes);
+      if (typeof adapter.writeBinary !== 'function') throw Error('当前知识库没有二进制写入接口');
+      const guard = temp => {
+        const suffix = temp.slice(target.length);
+        if (!temp.startsWith(target) || !/^\.partial-[a-f0-9]{32}$/.test(suffix) ||
+            this.absolute(relative + suffix) !== temp) throw Error('临时文件路径无效');
+        return relative + suffix;
+      };
+      await stageTemporary(target, bytes, async (temp, body) => {
+        const data = new Uint8Array(body);
+        await adapter.writeBinary(guard(temp), data.buffer);
+      }, temp => {
+        guard(temp);
+        if (sha(fs.readFileSync(temp)) !== digest) throw Error('临时文件校验失败');
+        this.approvedArtifact(target);
+        fs.linkSync(temp, target);
+      }, guard);
+      this.approvedArtifact(target);
+      if (sha(fs.readFileSync(target)) !== digest) throw Error('写入文件回读校验失败');
+      return digest;
+    }
+
+    async privateBackup(path, expected) {
+      const {fs, sha} = this.disk;
+      const original = fs.readFileSync(this.vaultFile(path));
+      if (sha(original) !== expected) throw Error('备份前实验原稿已更改');
+      const target = this.absolute(this.root + '/backups/local-original.bin');
+      await this.writeArtifact(target, original);
+      return target;
+    }
+
+    async readPack(target) {
+      const {fs, path, sha} = this.disk;
+      const relative = this.approvedArtifact(target);
+      if (!ZIP_NAME.test(path.basename(target))) throw Error('历史 ZIP 名称无效');
+      const bytes = fs.readFileSync(target);
+      const pack = await OriginalContent.read(bytes, this.state.groupId);
+      const m = pack.manifest;
+      const suffix = '__' + m.originDeviceId + '__' + String(m.originSeq).padStart(8,'0') + '__' + m.packId.slice(0,8) + '.zip';
+      if (!relative.endsWith(suffix) || pack.sha256 !== sha(bytes)) throw Error('历史 ZIP 名称或校验值不匹配');
+      return pack;
+    }
+
+    async scanCatalog() {
+      const {fs, path} = this.disk;
+      const directory = this.dirs().content;
+      const packages = [], byPath = Object.create(null), warnings = [];
+      if (!fs.existsSync(directory)) return {packages, byPath, warnings};
+      for (const name of fs.readdirSync(directory)) {
+        if (!ZIP_NAME.test(name)) continue;
+        try {
+          const {manifest} = await this.readPack(path.join(directory,name));
+          packages.push(manifest);
+          for (const entry of manifest.entries) (byPath[entry.path] ||= []).push(entry);
+        } catch (error) { warnings.push(error.message); }
+      }
+      return {packages, byPath, warnings};
+    }
+
+    async run() {
+      const {fs, path, sha} = this.disk;
+      // A new context owns a fresh directory. Never reuse an experiment directory.
+      fs.mkdirSync(this.absolute(ROOT), {recursive: true});
+      fs.mkdirSync(this.absolute(this.root));
+      const publish = loadHistoryWriters().bind(this);
+      const first = await publish([{path: NOTE, bytes: Buffer.from(FIRST)}], {kind: 'history-seed'});
+      const branch = await publish([{path: NOTE, bytes: Buffer.from(SECOND)}], {kind: 'first-join-branch'});
+      const base = first.entries[0];
+      const merged = await publish([{
+        path: NOTE, bytes: Buffer.from(MERGED), parentVersionId: base.versionId,
+        baseSha256: base.sha256, mergeParents: [branch.entries[0].versionId]
+      }], {kind: 'manual-merge'});
+      const mergedPack = await this.readPack(path.join(this.dirs().content, merged.pack));
+      const mergedEntry = mergedPack.manifest.entries[0];
+      const imported = await mergedPack.zip.file(mergedEntry.payload).async('nodebuffer');
+      const local = Buffer.from(LOCAL);
+      await OriginalContent.create(this.vault, this.notePath(NOTE), local);
+      const backup = await loadHistoryImport().call(this, NOTE, imported, sha(local));
+      return {first, branch, merged, backup, root: this.root};
+    }
+  }
+
+  function open(plugin) {
+    const modal = new OBS.Modal(plugin.app);
+    const content = modal.contentEl;
+    content.createEl('h3', {text: 'Windows 历史 ZIP 与原稿备份验证'});
+    if (OBS.Platform.isDesktopApp) {
+      const status = content.createEl('p', {text: '将在知识库内新建实验目录和实验笔记。'});
+      const list = content.createDiv();
+      const button = content.createEl('button', {text: '生成并验证实验文件'});
+      button.type = 'button';
+      button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          const result = await BatchRuntime.progress(plugin, '正在验证历史 ZIP、备份和覆盖写入', () => new Context(plugin).run());
+          const now = Date.now();
+          list.empty();
+          BatchRuntime.list(list, [
+            ...[[result.first,'历史版本'],[result.branch,'分支版本'],[result.merged,'合并版本']].map(([pack, detail]) =>
+              ({name: pack.pack, mtime: now, detail, path: result.root + '/content/' + pack.pack})),
+            {name: 'local-original.bin', mtime: now, detail: '已校验覆盖前的本机原稿', path: result.root + '/backups/local-original.bin'},
+            {name: NOTE, mtime: now, detail: '已覆盖为合并版本', path: result.root + '/' + NOTE}
+          ]);
+          status.textContent = '验证完成。' + result.root;
+        } catch (error) { status.textContent = error.message; }
+        finally { button.disabled = false; }
+      });
+    } else content.createEl('p', {text: '请在电脑测试库运行。'});
+    modal.open();
+  }
+  return {Context, open};
+})();
+
+const PassedDesktopPackPlugin = module.exports;
+module.exports = class HistoryWriteTestPlugin extends PassedDesktopPackPlugin {
+  async onload() {
+    await super.onload();
+    this.addCommand({id: 'open-history-write-diagnostic', name: '拆分排查：Windows 历史 ZIP 与原稿备份验证',
+      callback: () => HistoryWriteRuntime.open(this)});
+  }
+};

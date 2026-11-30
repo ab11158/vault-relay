@@ -22,7 +22,7 @@ const temp=fs.mkdtempSync(path.join(__dirname,'.desktop-pack-')),NOTE='Vault Rel
 const snapshot=base=>fs.readdirSync(base,{withFileTypes:true}).flatMap(e=>{const f=path.join(base,e.name);return e.isSymbolicLink()?[[f,'symlink']]:e.isDirectory()?[[f,'directory'],...snapshot(f)]:[[f,hash(fs.readFileSync(f))]];}).sort((a,b)=>a[0].localeCompare(b[0]));
 const files=rows=>rows.filter(([,kind])=>kind!=='directory');
 const forbidden=['writeFileSync','writeFile','writeSync','appendFileSync','appendFile','createWriteStream','renameSync'];
-async function host(desktop=true,ios=false,{fsOverride=fs,cryptoOverride,missingBase=false,apiWrite,events=[],noWriter=false}={}){
+async function host(desktop=true,ios=false,{fsOverride=fs,cryptoOverride,missingBase=false,apiWrite,events=[],noWriter=false,history=false}={}){
   const base=fs.mkdtempSync(path.join(temp,'host-')),abs=p=>path.join(base,...p.split('/')),loaded=[],notices=[],writes=[];let saves=0;
   const saved={groupId:'keep-group',deviceId:'keep-device',v70PrivateNotes:{keep:{notes:['Secret.md']}},keep:{nested:true}};
   class TFile{constructor(p){this.path=p;this.stat={mtime:fs.statSync(abs(p)).mtimeMs};}}
@@ -35,19 +35,25 @@ async function host(desktop=true,ios=false,{fsOverride=fs,cryptoOverride,missing
       if(!desktop){assert.equal(id,'stream','only inherited JSZip optional probe');throw Error('optional stream unavailable');}
       assert(['stream','fs','path','crypto','node:fs','node:path','node:crypto'].includes(id),id);loaded.push(id);return ['fs','node:fs'].includes(id)?guardedFs:['crypto','node:crypto'].includes(id)&&cryptoOverride?cryptoOverride:require(id);}};
   if(desktop)Object.assign(sandbox,{Buffer,setImmediate});
-  vm.runInNewContext(main+'\nmodule.exports.probe={R:DesktopPackRuntime,loadOriginalTempStage,readPack:OriginalContent.read};',sandbox,{filename:'main.js'});
+  vm.runInNewContext(main+'\nmodule.exports.probe={R:DesktopPackRuntime,loadOriginalTempStage,readPack:OriginalContent.read,HistoryWriteRuntime,loadHistoryWriters,loadHistoryImport};',sandbox,{filename:'main.js'});
   const Type=sandbox.module.exports,plugin=new Type(),file=p=>{if(!fs.existsSync(abs(p)))return null;return fs.statSync(abs(p)).isDirectory()?{path:p,children:[]}:new TFile(p);};
   const put=async(p,bytes)=>{fs.mkdirSync(path.dirname(abs(p)),{recursive:true});fs.writeFileSync(abs(p),bytes);};
   const adapter={getBasePath:()=>missingBase?'relative':base};
   if(!noWriter)adapter.writeBinary=async(p,data)=>{
-    assert(!path.isAbsolute(p));assert.match(p,/\.zip\.partial-[a-f0-9]{32}$/);assert(p.startsWith(ROOT+'/'));
+    assert(!path.isAbsolute(p));if (history) assert.match(p,/^VaultRelay-Transfer\/review-9\.15\.0\/[a-f0-9]{32}\/(?:content\/[^/]+\.zip|backups\/local-original\.bin)\.partial-[a-f0-9]{32}$/);
+    else { assert.match(p,/\.zip\.partial-[a-f0-9]{32}$/); assert(p.startsWith(ROOT+'/')); }
     events.push('api-start');writes.push({path:p,bytes:Buffer.from(new Uint8Array(data))});
     // This is the simulated official host implementation; plugin Node writers are prohibited above.
     if(apiWrite)await apiWrite({p,data,abs,plugin,vault});else await fs.promises.writeFile(abs(p),Buffer.from(new Uint8Array(data)));
     events.push('api-finish');
   };
   const vault={configDir:'.obsidian',getAbstractFileByPath:file,readBinary:async f=>new Uint8Array(fs.readFileSync(abs(f.path))).buffer,adapter};
-  plugin.app={vault,modals:[]};await plugin.onload();assert.equal(plugin.commands.size,8);assert.equal(saves,0);assert(loaded.every(x=>['obsidian','stream'].includes(x)),'new Node helpers stay lazy');
+  if (history) {
+    Object.assign(adapter, {exists: async p => fs.existsSync(abs(p)), stat: async p => ({type:fs.statSync(abs(p)).isDirectory()?'folder':'file'})});
+    vault.create=async(p,text)=>{events.push('create'); await fs.promises.writeFile(abs(p), text, {flag:'wx'}); return file(p);};
+    vault.modify=async(f,text)=>{events.push('modify'); await fs.promises.writeFile(abs(f.path),text);};
+  }
+  plugin.app={vault,modals:[]};await plugin.onload();assert.equal(plugin.commands.size,9);assert.equal(saves,0);assert(loaded.every(x=>['obsidian','stream'].includes(x)),'new Node helpers stay lazy');
   return {base,abs,put,vault,plugin,Type,loaded,notices,writes,saves:()=>saves,...Type.probe};
 }
 const wait=async(predicate)=>{for(let i=0;i<1000&&!predicate();i++)await new Promise(r=>setTimeout(r,5));assert(predicate(),'operation completed');};
@@ -179,5 +185,71 @@ const secondBody = Buffer.from('更新正文\n');
     await assert.rejects(new m.R.Context(m.plugin).run(),/电脑测试库/);
     assert(m.loaded.every(x => x === 'obsidian'));
   }
+  const hr = JSON.parse(read('HISTORY-WRITER-SOURCE.json'));
+  assert.equal(hash(main.slice(0,main.indexOf('\n// Vault-bound adaptations'))),hr.comparisonMainSha256);
+  const historyEvents=[];
+  let backupPublished=false;
+  const guardedLink=new Proxy(fs,{get(target,key){return key==='linkSync'?(from,to)=>{
+    fs.linkSync(from,to);
+    if(to.endsWith('local-original.bin')){
+      backupPublished=true;
+      historyEvents.push('backup-published');
+    }
+  }:target[key];}});
+  const history=await host(true,false,{history:true,fsOverride:guardedLink,events:historyEvents});
+  await history.put(NOTE,'Existing user note');
+  const context=new history.HistoryWriteRuntime.Context(history.plugin);
+  const resultHistory=await context.run();
+  assert(backupPublished);
+  assert.equal(context.state.seq,3);
+  const note='历史写入实验.md', backup=resultHistory.backup.backupPath;
+  assert.equal(fs.readFileSync(backup,'utf8'),'等待备份的本机实验原稿\n');
+  const {manifest}=await context.readPack(history.abs(resultHistory.root+'/content/'+resultHistory.merged.pack));
+  assert.equal(manifest.entries[0].parentVersionId,resultHistory.first.entries[0].versionId);
+  assert.deepEqual(Array.from(manifest.entries[0].mergeParents),[resultHistory.branch.entries[0].versionId]);
+  assert.equal(context.state.known[note].equivalentSha,hash('实验合并版本\n'));
+  assert.equal(fs.readFileSync(history.abs(resultHistory.root+'/'+note),'utf8'),'实验合并版本\n');
+  assert(historyEvents.indexOf('backup-published')<historyEvents.indexOf('modify'));
+  assert.equal(fs.readFileSync(history.abs(NOTE),'utf8'),'Existing user note');
+  assert.equal(history.saves(),0);
+  const publishHistory=history.loadHistoryWriters();
+  await assert.rejects(publishHistory.call(context,[{path:note,bytes:Buffer.from('bad'),parentVersionId:'0'.repeat(32)+':0001'}]),/parent version is missing/);
+  await assert.rejects(publishHistory.call(context,[{path:note,bytes:Buffer.from('bad'),mergeParents:['0'.repeat(32)+':0001']}]),/merge parent version is missing/);
+  assert.equal(context.state.seq,3);
+  for(const fault of ['bad-zip','bad-backup','edit-during-backup','existing-backup']){
+    const events=[];
+    const faultHost=await host(true,false,{history:true,events,apiWrite:async({p,data,abs})=>{
+      const isBackup=p.includes('/backups/');
+      await fs.promises.writeFile(abs(p),fault==='bad-zip'||(fault==='bad-backup'&&isBackup)?Buffer.from('corrupt'):Buffer.from(new Uint8Array(data)));
+      if(isBackup&&fault==='edit-during-backup')await fs.promises.writeFile(abs(p.split('/backups/')[0]+'/'+note),'User edit');
+      if(isBackup&&fault==='existing-backup')await fs.promises.writeFile(abs(p.split('.partial-')[0]),'Existing backup',{flag:'wx'});
+    }});
+    const bad=new faultHost.HistoryWriteRuntime.Context(faultHost.plugin);
+    await assert.rejects(bad.run(),/校验失败|changed during write|EEXIST/);
+    assert.equal(bad.state.seq,fault==='bad-zip'?0:3);
+    assert(!events.includes('modify'));
+    if(fault!=='bad-zip')assert.equal(fs.readFileSync(faultHost.abs(bad.root+'/'+note),'utf8'),fault==='edit-during-backup'?'User edit':'等待备份的本机实验原稿\n');
+    if(fault==='existing-backup')assert.equal(fs.readFileSync(faultHost.abs(bad.root+'/backups/local-original.bin'),'utf8'),'Existing backup');
+    assert.equal(faultHost.saves(),0);
+  }
+  const historyConfig=await host(true,false,{history:true});
+  historyConfig.vault.configDir='VaultRelay-Transfer';
+  await assert.rejects(new historyConfig.HistoryWriteRuntime.Context(historyConfig.plugin).run(),/配置目录/);
+  assert.equal(historyConfig.writes.length,0);
+  const historyUi=await host(true,false,{history:true});
+  historyUi.plugin.commands.get('open-history-write-diagnostic')();
+  const historyModal=historyUi.plugin.app.modals[0];
+  await button(historyModal.contentEl,'生成并验证实验文件').click();
+  assert.match(historyModal.contentEl.textContent,/验证完成/);
+  assert.equal(historyModal.contentEl.all('section').length,5);
+  assert(historyUi.plugin.app.modals.some(m=>m!==historyModal&&!m.isOpen&&m.contentEl.all('progress').length));
+  for(const ios of [false,true]){
+    const mobile=await host(false,ios,{history:true});
+    mobile.plugin.commands.get('open-history-write-diagnostic')();
+    assert(!button(mobile.plugin.app.modals[0].contentEl,'生成并验证实验文件'));
+    assert.throws(()=>new mobile.HistoryWriteRuntime.Context(mobile.plugin),/电脑测试库/);
+    assert(mobile.loaded.every(x=>x==='obsidian'));
+  }
+  console.log('PASS history publication and backup-before-overwrite: both parents, verified payload, failures preserve note, settings, prior runtime and desktop/mobile commands');
   console.log('PASS Windows normal ZIP: byte-identical 9.13.1 baseline, partial invisible, verified ZIP and packed version order, no-clobber collision, failure/retry state, guarded filesystem and final diagnostic UI/mobile entry');
 })().catch(error => { console.error(error); process.exitCode = 1; });

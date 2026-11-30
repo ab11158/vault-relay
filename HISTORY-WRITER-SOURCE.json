@@ -1,0 +1,27 @@
+{
+  "version": "9.15.0",
+  "comparison": "9.14.0",
+  "comparisonMainSha256": "a183863fe9fa7e088c8198e9f6dfb9f2c6768a50ea1378a6c7e1e9a8585e9e17",
+  "originalNormalizedSha256": "72e41774a3c011b74891b0b3fb37d59d54184209b9f2ad2a86547a41559cb699",
+  "ranges": [
+    {
+      "unit": "publishVersions",
+      "start": 5055,
+      "end": 5109,
+      "sha256": "4f86a458aef38bc69769eb66556bb110acfdfaa8b3451dc6350e54799b2a2aa8"
+    },
+    {
+      "unit": "writeImported",
+      "start": 5142,
+      "end": 5156,
+      "sha256": "693179b6272607530eb1d26dfee5b3e4dadfe5326c99baf99dc69b492e81068a"
+    },
+    {
+      "unit": "privateBackup",
+      "start": 5110,
+      "end": 5117,
+      "sha256": "a1e2ca69291d5dc80a2ba9a0fb97b18fd775185c92bba317ffb3a1ccc068e1ed",
+      "adaptation": "Await verified vault-scoped backup before changing the fixed diagnostic note."
+    }
+  ]
+}
