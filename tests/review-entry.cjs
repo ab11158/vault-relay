@@ -13,7 +13,8 @@ module.exports = async ({host, picked, first, NOTE}) => {
   assert.equal(record.version, '9.0.0');
   assert.equal(manifest.id, 'vault-relay-mix');
   assert.equal(manifest.name, 'Vault Relay Mix');
-  assert.equal(manifest.version, '9.13.0');
+  assert.equal(manifest.version, '9.13.1');
+  assert(!/obsidian/i.test(manifest.description), 'manifest description must omit the host application name');
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
   assert.equal(versions[manifest.version], manifest.minAppVersion);
   assert.equal(manifest.isDesktopOnly, false);
