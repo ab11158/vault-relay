@@ -73,15 +73,28 @@ async function fixture(desktop, ios) {
     await prompt.contentEl.querySelectorAll('button').find(button=>button.textContent==='继续编辑').click();
     assert.equal(await h.adapter.read('Folder/A.md'),unchanged,'draft does not write');
     await modal.load();
-    assert.match(catalog, /Folder\/Sub\/B\|B/);
-    assert.match(catalog, /# 待补充/);
+    assert.match(catalog, /此目录由 Data Mix 管理/);
+    assert.match(catalog, /\"title\":\"待补充\"/);
+    assert.match(catalog, /Folder/);
+    const catalogContainer=new mix.MixModal(h.p,'data','Folder').contentEl; await mix.renderDataCatalog(h.p,catalogContainer,'Folder',{sourcePath:'Folder/总目录.md'});
+    assert(catalogContainer.querySelector('.vr-note-mix-data-links'));
+    assert.equal(catalogContainer.querySelectorAll('a').length,2,'catalog renders note navigation links separately from editor controls');
     assert.equal(mix.frontmatter(await h.adapter.read('Folder/Sub/B.md')).data['顺序'], 1.5);
     assert.equal((await mix.loadData(h.p, 'Folder')).rows.filter(row => row.kind === 'note').length, 2);
     assert(modal.rows.some(row => row.title === '待补充'), 'empty categories survive save and reload');
+    const beforeTapOrder=modal.rows.map(row=>row.id).join('|');
+    const touchHandle=modal.list.querySelectorAll('.vr-note-mix-drag')[0];
+    touchHandle.handlers.pointerdown({button:0,clientX:10,clientY:10,pointerId:7,pointerType:'touch'});
+    touchHandle.handlers.pointerup({clientX:10,clientY:10,pointerId:7,pointerType:'touch'});
+    assert.equal(modal.rows.map(row=>row.id).join('|'),beforeTapOrder,'a touch tap on the drag handle does not reorder');
+    touchHandle.handlers.pointerdown({button:0,clientX:10,clientY:10,pointerId:8,pointerType:'touch'});
+    touchHandle.handlers.pointermove({clientX:10,clientY:30,pointerId:8,pointerType:'touch',preventDefault(){}});
+    touchHandle.handlers.pointerup({clientX:10,clientY:30,pointerId:8,pointerType:'touch'});
+    assert.equal(modal.rows.map(row=>row.id).join('|'),beforeTapOrder,'a page scroll gesture does not reorder');
     const picked = modal.visibleRows();
-    modal.list.querySelectorAll('button').find(button => button.textContent === picked[0].title).handlers.click({});
-    const last = modal.list.querySelectorAll('button').find(button => button.textContent === picked.at(-1).title);
-    last.handlers.click({shiftKey: true});
+    const picks=modal.list.querySelectorAll('button').filter(button=>button.attrs['aria-pressed']!==undefined);
+    picks[0].handlers.click({});
+    picks.at(-1).handlers.click({shiftKey: true});
     assert.equal(modal.selected.size, picked.length, 'Shift selects visible range');
     const rows = [
       {id:'p',kind:'heading',level:1,title:'Parent',body:''},
@@ -113,6 +126,12 @@ async function fixture(desktop, ios) {
     tableModal.rows[0].title='Renamed'; tableModal.changed(); await tableModal.save();
     assert.match(await h.adapter.read('Table.md'),/# Renamed\nBody one/);
     assert.equal(mix.openTable(h.p, null), undefined);
+    const tocContainer=new mix.MixModal(h.p,'table','Table.md').contentEl;
+    await mix.renderTable(h.p,tocContainer,'Table.md');
+    assert(tocContainer.querySelector('.vr-note-mix-table-layout'),'Table Mix is rendered inline beside its outline');
+    assert.equal(tocContainer.querySelector('.vr-note-mix-inline-editor'),null,'Table Mix controls stay beside the outline without a duplicate editor list');
+    assert(tocContainer.querySelectorAll('a').length>0,'outline entries remain clickable navigation links');
+    assert(tocContainer.querySelectorAll('button').some(button=>String(button.attrs['aria-label']||'').includes('调整')),'movement controls are separate from links');
     const before=await h.adapter.read('Table.md');
     await h.write('Table.md',before+'External change\n');
     await assert.rejects(mix.commit(vault,[{path:'Table.md',before,after:'bad'}]),/变化/);
@@ -124,7 +143,9 @@ async function fixture(desktop, ios) {
     assert.equal(await h.adapter.read('Rollback A.md'),'first'); vault.process=process;
     const menu=[];
     h.workspaceEvents.get('file-menu')({addItem(fn){const item={setTitle(value){this.title=value;return this;},setIcon(){return this;},setSection(value){this.section=value;return this;},onClick(fn){this.callback=fn;return this;}};fn(item);menu.push(item);}}, {path:'Folder',children:[]});
-    assert.equal(menu[0].title,'创建总目录分类与排序（文件夹）'); assert.equal(menu[0].section,'action');
+    assert.equal(menu[0].title,'打开总目录分类与排序'); assert.equal(menu[0].section,'action');
+    let noteMenu=[];h.workspaceEvents.get('file-menu')({addItem(fn){const item={setTitle(value){this.title=value;return this;},setIcon(){return this;},setSection(value){this.section=value;return this;},onClick(fn){this.callback=fn;return this;}};fn(item);noteMenu.push(item);}}, {path:'Folder/A.md',parent:{path:'Folder'}});
+    assert.equal(noteMenu[0].title,'打开总目录分类与排序','note context menu also opens its parent folder catalog');
     console.log('PASS '+name+' Data Mix/Table Mix properties, nested moves, catalog, selection, save, stale writes, rollback and folder entry');
   }
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -2179,8 +2179,8 @@ function createUnifiedPanel() {
       part("插件特色",["通过百度网盘网页或 App 传输增量 ZIP，省去自建同步服务器的费用，无需申请百度网盘 API 或开通百度网盘会员。","全部功能免费使用。爱发电赞助完全自愿，不影响功能、更新或问题反馈。","支持多端增量同步、知识库比对和隐私笔记定向开放。"],[]);
       part("一、升级与安全规则",["升级时保留本机 data.json，其中有群组、设备身份、隐私设置和同步记录。","上传前预览，接收后审核。接收状态随下一份增量 ZIP 的同步清单回传。清单区分已校验、已确认处理和按规则忽略，回收本机发送包仍需核对凭据。","outbox 为封装工作区，outgoing 保存传输成品，inbox 归集接收原件；内部版本保存在 internal/core。"],[]);
       part("二、百度设置：只填短路径，两种目录入口",["上传和下载目录填写 /示例目录/共享区 这样的短路径，内部只补齐一次 /_pcs_.workspace。不要把 Windows 盘路径填到网盘目录框。", "上传入口使用百度 /disk/main，下载入口使用 /disk/synchronization。上传与下载目录独立按群组保存；输入框编辑不会立即保存，只读取已保存的当前目录配置。", "云端清单与自动下载尚未接入，仍需在网盘选择文件。浏览器电脑版由用户设置，插件不能强制切换网页模式。Windows 自动运输另使用已配置的本地同步目录。", "圈③按网盘里的实际目录名称填写，例如 /00Obsidian/VaultRelay-Transfer/test3。发送端先保存圈②上传和圈③下载目录，再生成首包。接收端可选取首包加入群组，校验通过后从包中带入圈③目录，并补填本机该群组尚未设置的圈②上传目录。"],[]);
-      part("Data Mix · 文件夹总目录、分类和排序",["在文件夹菜单的创建副本下方点击「创建总目录分类与排序（文件夹）」，读取该文件夹和子文件夹笔记，保存后生成总目录.md。", "逐项勾选、全选、反选及 Windows Shift 连选后，可批量设置分类、顺序、上下左右移动或拖动。分类用 / 分隔层级，顺序支持小数。手填数值后点「按属性顺序排列」，上下移动或拖动则按当前目录次序从 1 重新编号。", "保存会更新笔记的「分类」「顺序」属性与总目录。其他属性和注释保留。已有总目录管理区段外的内容保留。刷新重新读取，取消关闭，有草稿时可保存、放弃或继续编辑。"],[]);
-      part("Table Mix · 当前笔记目录与大纲",["先打开 Markdown 笔记，再从控制台一般设置或插件设置页点击 Table Mix。正文中以 # 空格和 ## 空格标记标题、子标题。", "逐项或批量选择标题，上下左右移动或拖动。标题移动时带上所属正文与子标题。展开详细内容可编辑标题文字和正文。", "保存后在正文顶部、笔记属性下方插入 table-mix 目录代码块，阅读视图或实时预览显示目录链接。目录中的编辑按钮可再次打开编辑器。重复保存更新同一目录块。保存、取消、刷新均处理未保存草稿。", "若编辑期间原笔记发生变化，保存会提示刷新。批量写入失败会尝试恢复已写项，无法恢复的项目显示路径及保存前原文。"],[]);
+      part("Data Mix · 总目录页面分类与排序",["从文件列表右键或长按文件夹、笔记，选择「打开总目录分类与排序」。总目录.md 中笔记链接与分类顺序编辑器并排显示；窄屏上下排列。", "点链接只打开笔记；独立勾选按钮用于选择；方向按钮用于移动。触屏拖动必须从 ⠿ 专用柄长按约半秒后开始，其他位置滑动仍用于页面滚动。", "分类用 / 分隔层级，顺序支持小数。保存会更新笔记的「分类」「顺序」属性和总目录。上下移动和拖动后按 1 递增重新编号；手工小数可用「按属性顺序排列」。其他属性与注释保留。"],[]);
+      part("Table Mix · 笔记页面目录与大纲",["打开 Markdown 笔记后，目录与编辑控件就在页面顶部目录旁。保存会在笔记属性后插入或更新 table-mix 目录块。", "点标题链接只跳转。方向按钮调整标题顺序或层级；触屏拖动需在 ⠿ 专用柄长按约半秒再拖。移动标题会带上所属正文和子标题。展开详情可编辑标题和正文。", "保存、取消和刷新都在页面内。目录块实时显示正文中的标题。保存时核对原文变化；写入失败会尝试恢复，并提示无法自动恢复的文件。"],[]);
       part("三、第一步：生成与上传 ZIP",["扫描自动选择安全新增和修改；本机已删除候选单独确认发布删除版本。","本轮正文和同步清单封装成增量 ZIP，保存在 outgoing。核验传输包、版本副本及账本后，清理对应的 outbox 工作文件。","生成或本地排队不代表已上传云端。待回传的接收状态保存在本机，随下一份增量 ZIP 发送。"],[]);
       part("四、第二步：从同步空间下载原件",["从百度网盘网页或 App 下载。在系统「设置 → App → Safari 浏览器 → 下载 → 其他」选择当前知识库中的 VaultRelay-Transfer/Dbox。旧版系统可从「设置 → Safari 浏览器」进入。 如果无法选择 Dbox，可用「文件」在下载后移动原 ZIP。","如果 iPhone／iPad 的百度网盘 App 未显示同步空间，发送端可用微信等发送原 ZIP。接收端用「保存到‘文件’」保存到当前库的 Dbox 后点刷新，也可用「查看下载的文件 → 添加外部 ZIP」选取。未加入群组时可选中一份普通增量 ZIP，确认加入包所属群组后继续审核导入。","下载或手动接收的原件归集到 inbox，整包及内层内容校验后登记接收状态。笔记仍须审核确认导入。","校验工作副本位于 internal/staging，正式版本位于 internal/core；正式笔记仍需审核确认。"],[]);
       part("五、第三步：审核与确认导入",["确认导入前重核本机内容和版本。更新、删除前保存一份安全备份，撤销记录直接引用。","目标内容核验通过且所需普通 回执 已持久保存后，清理对应 inbox 原件及 staging；失败、冲突、未确认项保留。"],[]);
@@ -19477,16 +19477,7 @@ const VRNoteMix = (() => {
   function catalogText(rows, folder, old) {
     assignCategories(rows);
     const layout = rows.map(row => row.kind === 'note' ? {id: row.id, category: row.category, order: row.order} : {id: row.id, kind: row.kind, title: row.title, level: row.level});
-    const lines = [START, '# 总目录', '', '```data-mix', JSON.stringify({folder, layout}), '```', ''];
-    for (const row of rows) {
-      if (row.kind === 'category') lines.push('#'.repeat(row.level) + ' ' + row.title, '');
-      else {
-        const path = row.path.replace(/\.md$/i, '').replace(/\|/g, '&#124;');
-        const label = row.title.replace(/[\[\]|\r\n]/g, ' ');
-        lines.push('  '.repeat(Math.max(0, row.level - 1)) + '- [[' + path + '|' + label + ']]');
-      }
-    }
-    lines.push('', END);
+    const lines = [START, '# 总目录', '', '此目录由 Data Mix 管理。笔记链接和分类显示在下方列表区域。', '', '```data-mix', JSON.stringify({folder, layout}), '```', '', END];
     const managed = lines.join('\n');
     const start = old.indexOf(START), end = old.indexOf(END);
     if (start >= 0 && end >= start) return old.slice(0, start) + managed + old.slice(end + END.length);
@@ -19691,9 +19682,11 @@ const VRNoteMix = (() => {
     assignCategories(rows);
   }
   class MixModal extends Modal {
-    constructor(plugin, kind, target) {
+    constructor(plugin, kind, target, inlineHost = null) {
       super(plugin.app);
       this.plugin = plugin;
+      this.inlineHost = inlineHost;
+      if (inlineHost) this.contentEl = inlineHost;
       this.kind = kind;
       this.target = target;
       this.selected = new Set();
@@ -19730,6 +19723,11 @@ const VRNoteMix = (() => {
     }
     close() {
       if (this.saving || this.loading) return;
+      if (this.inlineHost) {
+        if (this.dirty()) unsaved(this.app, async choice => { if (choice === 'save') await this.save(); else await this.load(); });
+        else void this.load();
+        return;
+      }
       if (this.dirty() && !this.allowClose) {
         unsaved(this.app, async choice => {
           if (choice === 'save') await this.save();
@@ -19872,8 +19870,9 @@ const VRNoteMix = (() => {
         if (hasChildren) action(top, this.folded.has(row.id) ? '▸' : '▾', () => {
           this.folded.has(row.id) ? this.folded.delete(row.id) : this.folded.add(row.id); this.renderList();
         }).setAttribute('aria-label', '展开或收起子项');
-        const pick = action(top, (this.selected.has(row.id) ? '✓ ' : '') + row.title, () => {});
+        const pick = action(top, this.selected.has(row.id) ? '✓' : '○', () => {});
         pick.className = 'vr-note-mix-pick' + (this.selected.has(row.id) ? ' is-selected' : '');
+        pick.setAttribute('aria-label', (this.selected.has(row.id) ? '取消选择 ' : '选择 ') + row.title);
         pick.setAttribute('aria-pressed', String(this.selected.has(row.id)));
         pick.addEventListener('click', event => {
           const checked = !this.selected.has(row.id), from = visible.findIndex(item => item.id === this.anchor), to = visible.indexOf(row);
@@ -19881,23 +19880,40 @@ const VRNoteMix = (() => {
           for (const item of range) checked ? this.selected.add(item.id) : this.selected.delete(item.id);
           this.anchor = row.id; this.renderList();
         });
-        const drag = element(top, 'button', '拖动', 'vr-note-mix-drag'); drag.type = 'button';
-        drag.setAttribute('aria-label', '拖动 ' + row.title);
+        const title = element(top, 'a', row.title, 'vr-note-mix-title internal-link');
+        if(row.kind==='note'){title.setAttribute('href',row.path);title.setAttribute('data-href',row.path);title.addEventListener('click',event=>{event.preventDefault();void this.app.workspace.openLinkText(row.path,this.model.path||catalogPath(this.target),event.ctrlKey||event.metaKey);});}
+        else title.textContent=row.title;
+        const drag = element(top, 'button', '⠿', 'vr-note-mix-drag'); drag.type = 'button';
+        drag.setAttribute('aria-label', '按住并拖动 ' + row.title + ' 调整位置');
+        let start = null, longPress = null, armed = false, moved = false;
+        const clearDrag = () => { clearTimeout(longPress); start = null; armed = false; moved = false; this.dragging = null; };
         drag.addEventListener('pointerdown', event => {
           if (event.button !== undefined && event.button !== 0) return;
-          event.preventDefault();
-          if (!this.selected.has(row.id)) { this.selected.clear(); this.selected.add(row.id); }
+          start = {x: event.clientX, y: event.clientY, id: event.pointerId, type: event.pointerType};
+          moved = false; armed = event.pointerType !== 'touch';
+          if (event.pointerType === 'touch') longPress = setTimeout(() => { armed = true; }, 420);
           drag.setPointerCapture?.(event.pointerId);
-          this.dragging = row.id;
+        });
+        drag.addEventListener('pointermove', event => {
+          if (!start || event.pointerId !== start.id) return;
+          const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+          if (distance > 9) moved = true;
+          if (start.type === 'touch' && !armed && distance > 9) { clearDrag(); return; }
+          if (armed && moved) {
+            event.preventDefault(); this.dragging = row.id;
+            if (!this.selected.has(row.id)) { this.selected.clear(); this.selected.add(row.id); }
+          }
         });
         drag.addEventListener('pointerup', event => {
-          if (!this.dragging) return;
-          this.dragging = null;
-          const target = document.elementFromPoint?.(event.clientX, event.clientY)?.closest('[data-note-mix-id]');
-          if (target) this.drop(target.getAttribute('data-note-mix-id'));
-          else this.renderList();
+          if (!start || event.pointerId !== start.id) return;
+          const shouldDrop = armed && moved;
+          const target = shouldDrop && document.elementFromPoint?.(event.clientX, event.clientY)?.closest('[data-note-mix-id]');
+          clearDrag();
+          if (target && target.getAttribute('data-note-mix-id') !== row.id) this.drop(target.getAttribute('data-note-mix-id'));
+          else if (shouldDrop) this.renderList();
         });
-        drag.addEventListener('pointercancel', () => { this.dragging = null; });
+        drag.addEventListener('pointercancel', clearDrag);
+        drag.addEventListener('lostpointercapture', () => { if (start) clearDrag(); });
         const detail = element(card, 'details', undefined, 'vr-note-mix-detail');
         element(detail, 'summary', '详细内容与编辑');
         if (row.kind === 'note') {
@@ -19968,6 +19984,14 @@ const VRNoteMix = (() => {
       }
     }
   }
+  async function openDataCatalog(plugin,folder) {
+    const path=safeFolder(folder), catalog=catalogPath(path);
+    assertVaultContentDestination(plugin.app.vault,catalog);
+    let file=plugin.app.vault.getAbstractFileByPath(catalog);
+    if(!file){const model=await loadData(plugin,path);const text=catalogText(model.rows,path,model.total||'');file=await plugin.app.vault.create(catalog,text);}
+    await plugin.app.workspace.getLeaf(false).openFile(file);
+    return file;
+  }
   function openData(plugin, folder) {
     const path = safeFolder(folder);
     assertVaultContentDestination(plugin.app.vault, catalogPath(path));
@@ -19984,64 +20008,82 @@ const VRNoteMix = (() => {
     const file = plugin.app.vault.getAbstractFileByPath(sourcePath);
     if (!file || file.extension !== 'md') return;
     const text = await plugin.app.vault.read(file), model = outline(text);
-    element(parent, 'strong', 'Table Mix');
-    action(parent, '编辑目录与大纲', () => openTable(plugin, file));
-    const nav = element(parent, 'nav', undefined, 'vr-note-mix-toc'); nav.setAttribute('aria-label', '笔记目录');
+    const layout = element(parent, 'div', undefined, 'vr-note-mix-table-layout');
+    const toc = element(layout, 'section', undefined, 'vr-note-mix-toc-pane');
+    element(toc, 'strong', 'Table Mix · 笔记目录');
+    const nav = element(toc, 'nav', undefined, 'vr-note-mix-toc'); nav.setAttribute('aria-label', '笔记目录');
     for (const row of model.rows) {
-      const link = element(nav, 'a', row.title, 'internal-link');
+      const line = element(nav, 'div', undefined, 'vr-note-mix-toc-row');
+      line.style?.setProperty('--note-mix-level', String(row.level - 1));
+      const link = element(line, 'a', row.title, 'internal-link');
       const destination = sourcePath + '#' + row.title;
-      link.setAttribute('href', destination);
-      link.setAttribute('data-href', destination);
-      link.style?.setProperty('--note-mix-level', String(row.level - 1));
+      link.setAttribute('href', destination); link.setAttribute('data-href', destination);
       link.addEventListener('click', event => { event.preventDefault(); void plugin.app.workspace.openLinkText(destination, sourcePath, event.ctrlKey || event.metaKey); });
+      const move = element(line, 'span', undefined, 'vr-note-mix-toc-actions');
+      for (const [label,direction] of [['↑','up'],['↓','down'],['←','left'],['→','right']]) action(move,label,async()=>{
+        const editor=new MixModal(plugin,'table',sourcePath); await editor.load(); editor.selected.clear(); editor.selected.add(row.id); editor.move(direction); await editor.save();
+      }).setAttribute('aria-label',label+' 调整 '+row.title);
+      const handle=element(line,'button','⠿','vr-note-mix-drag'); handle.type='button'; handle.setAttribute('aria-label','按住拖动 '+row.title+' 调整目录顺序');
+      let start=null,timer=null,armed=false,moved=false;
+      const clear=()=>{clearTimeout(timer);start=null;armed=false;moved=false;};
+      handle.addEventListener('pointerdown',event=>{if(event.button!==undefined&&event.button!==0)return;start={x:event.clientX,y:event.clientY,id:event.pointerId,type:event.pointerType};armed=event.pointerType!=='touch';moved=false;if(event.pointerType==='touch')timer=setTimeout(()=>{armed=true;},420);handle.setPointerCapture?.(event.pointerId);});
+      handle.addEventListener('pointermove',event=>{if(!start||event.pointerId!==start.id)return;const d=Math.hypot(event.clientX-start.x,event.clientY-start.y);if(d>9)moved=true;if(start.type==='touch'&&!armed&&d>9){clear();return;}if(armed&&moved)event.preventDefault();});
+      handle.addEventListener('pointerup',async event=>{if(!start||event.pointerId!==start.id)return;const ok=armed&&moved;const target=ok&&document.elementFromPoint?.(event.clientX,event.clientY)?.closest('.vr-note-mix-toc-row');clear();if(!target||!ok)return;const targetTitle=target.querySelector('a')?.textContent;const targetRow=model.rows.find(item=>item.title===targetTitle);if(!targetRow)return;const editor=new MixModal(plugin,'table',sourcePath);await editor.load();editor.selected.clear();editor.selected.add(row.id);editor.drop(targetRow.id);await editor.save();});
+      handle.addEventListener('pointercancel',clear);
+      line.appendChild(move);line.appendChild(handle);
     }
     if (!model.rows.length) element(nav, 'p', '请在正文添加 # 标题或 ## 子标题');
+  }
+  async function renderDataCatalog(plugin,parent,folder,context) {
+    const model=await loadData(plugin,folder);
+    const layout=element(parent,'div',undefined,'vr-note-mix-data-layout');
+    const list=element(layout,'section',undefined,'vr-note-mix-data-links');
+    element(list,'strong','总目录 · 笔记列表');
+    for(const row of model.rows){
+      if(row.kind==='category'){const heading=element(list,'div','#'.repeat(Math.min(6,row.level))+' '+row.title,'vr-note-mix-data-category');heading.style?.setProperty('--note-mix-level',String(row.level-1));continue;}
+      const line=element(list,'div',undefined,'vr-note-mix-data-link-row');line.style?.setProperty('--note-mix-level',String(row.level-1));
+      const link=element(line,'a',row.title,'internal-link');link.setAttribute('href',row.path);link.setAttribute('data-href',row.path);link.addEventListener('click',event=>{event.preventDefault();void plugin.app.workspace.openLinkText(row.path,context?.sourcePath||catalogPath(folder),event.ctrlKey||event.metaKey);});
+    }
+    if(!model.rows.length)element(list,'p','此文件夹暂无 Markdown 笔记。');
+    const editor=element(layout,'section',undefined,'vr-note-mix-inline-editor');
+    mountInline(plugin,'data',folder,editor,context);
+  }
+  function mountInline(plugin, kind, target, parent, context) {
+    const root=element(parent,'div',undefined,'vr-note-mix-inline-host');
+    const editor=new MixModal(plugin,kind,target,root);
+    void editor.load();
+    if(context?.addChild&&OBS.MarkdownRenderChild){
+      class InlineMixChild extends OBS.MarkdownRenderChild { onload(){this.register(()=>{editor.closed=true;root.remove();});} }
+      context.addChild(new InlineMixChild(parent));
+    }
+    return editor;
   }
   function install(plugin) {
     plugin.addCommand({id: 'data-mix', name: 'Data Mix：创建总目录分类与排序（文件夹）', callback: () => {
       const file = plugin.app.workspace?.getActiveFile?.();
-      if (!file) { new Notice('请先选择文件夹中的一篇笔记，或在文件夹菜单打开 Data Mix', 7000); return; }
-      openData(plugin, file.parent?.path || '');
+      void openDataCatalog(plugin, Array.isArray(file?.children) ? file.path : (file?.parent?.path || ''));
     }});
     plugin.addCommand({id: 'table-mix', name: 'Table Mix：笔记目录与大纲', callback: () => openTable(plugin)});
     if (plugin.app.workspace?.on) plugin.registerEvent(plugin.app.workspace.on('file-menu', (menu, file) => {
-      if (!Array.isArray(file?.children)) return;
+      if (!file?.path) return;
+      const folder = Array.isArray(file.children) ? file.path : (file.parent?.path || '');
       menu.addItem(item => {
-        item.setTitle('创建总目录分类与排序（文件夹）').setIcon('list-tree').onClick(() => openData(plugin, file.path));
+        item.setTitle('打开总目录分类与排序').setIcon('list-tree').onClick(() => void openDataCatalog(plugin, folder));
         // Obsidian groups duplicate and other folder actions in this menu section.
         item.setSection?.('action');
       });
     }));
     if (plugin.registerMarkdownCodeBlockProcessor) {
       plugin.registerMarkdownCodeBlockProcessor('table-mix', async (_source, parent, context) => {
-        let revision = 0, disposed = false;
-        const redraw = async () => {
-          const current = ++revision, next = parent.ownerDocument?.createElement('div') || parent.createEl('div');
-          try { await renderTable(plugin, next, context.sourcePath); }
-          catch (error) { element(next, 'p', String(error.message || error)); }
-          if (disposed || current !== revision) return;
-          parent.empty(); parent.appendChild(next);
-        };
-        if (OBS.MarkdownRenderChild && context.addChild) {
-          class LiveTable extends OBS.MarkdownRenderChild {
-            onload() {
-              let timer;
-              this.registerEvent(plugin.app.vault.on('modify', file => {
-                if (file.path !== context.sourcePath) return;
-                clearTimeout(timer);
-                timer = setTimeout(() => void redraw(), 180);
-              }));
-              this.register(() => { disposed = true; revision++; clearTimeout(timer); });
-            }
-          }
-          context.addChild(new LiveTable(parent));
-        }
+        let revision=0,disposed=false;
+        const redraw=async()=>{const current=++revision,next=parent.ownerDocument?.createElement('div')||parent.createEl('div');try{await renderTable(plugin,next,context.sourcePath);}catch(error){element(next,'p',String(error.message||error));}if(!disposed&&current===revision){parent.empty();parent.appendChild(next);}};
+        if(OBS.MarkdownRenderChild&&context.addChild){class LiveMixTable extends OBS.MarkdownRenderChild{onload(){let timer;this.registerEvent(plugin.app.vault.on('modify',file=>{if(file.path!==context.sourcePath)return;clearTimeout(timer);timer=setTimeout(()=>void redraw(),180);}));this.register(()=>{disposed=true;revision++;clearTimeout(timer);});}}context.addChild(new LiveMixTable(parent));}
         await redraw();
       });
-      plugin.registerMarkdownCodeBlockProcessor('data-mix', (source, parent, context) => {
+      plugin.registerMarkdownCodeBlockProcessor('data-mix', async (source, parent, context) => {
         try {
           const config = JSON.parse(source), folder = safeFolder(config.folder);
-          action(parent, 'Data Mix · 编辑分类与顺序', () => openData(plugin, folder));
+          await renderDataCatalog(plugin,parent,folder,context);
         } catch (error) { element(parent, 'p', 'Data Mix 配置无效 · ' + String(error.message || error)); }
       });
     }
@@ -20050,8 +20092,7 @@ const VRNoteMix = (() => {
         display() {
           this.containerEl.empty();
           element(this.containerEl, 'h2', '一般设置');
-          action(this.containerEl, 'Table Mix · 当前笔记目录与大纲', () => openTable(plugin));
-          element(this.containerEl, 'p', 'Data Mix 位于文件夹菜单的「创建总目录分类与排序（文件夹）」。');
+          element(this.containerEl, 'p', 'Table Mix 位于笔记顶部目录旁；Data Mix 位于「总目录.md」的笔记列表区域。链接用于打开笔记，方向按钮调整位置，触屏拖动请从专用手柄长按开始。');
         }
       }
       plugin.addSettingTab(new MixSettings(plugin.app, plugin));
@@ -20069,13 +20110,13 @@ const VRNoteMix = (() => {
     if (!this.contentEl.querySelector('.vr-note-mix-console')) {
       const root = this.contentEl.createEl('section', {cls: 'vr-note-mix-console'});
       element(root, 'h3', '一般设置');
-      action(root, 'Table Mix · 当前笔记目录与大纲', () => openTable(this.plugin));
+      element(root, 'p', 'Table Mix 位于笔记顶部目录旁；Data Mix 位于「总目录.md」的笔记列表区域。');
       const settings = Array.from(this.contentEl.querySelectorAll('details')).find(detail => detail.querySelector('summary')?.textContent === '设置与连接检查');
       settings?.after(root);
     }
     return result;
   };
   return {frontmatter, setProperties, categoryParts, validOrder, dataRows, assignCategories, moveRows, dropRows,
-    catalogText, outline, outlineText, commit, loadData, openData, openTable, renderTable, install, MixModal, placeInCategory};
+    catalogText, outline, outlineText, commit, loadData, openData, openDataCatalog, openTable, renderTable, renderDataCatalog, install, MixModal, placeInCategory};
 })();
 module.exports.__testing.noteMix = VRNoteMix;
