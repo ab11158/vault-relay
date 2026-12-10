@@ -4,11 +4,11 @@ Sync notes and attachments between Obsidian vaults on Windows, Android, iPhone, 
 
 Vault Relay is free to use. You can transfer ZIPs through the Baidu Netdisk website or app, or move them yourself. There is no Vault Relay account, relay server, Baidu API key, or paid Baidu membership requirement.
 
-Data Mix creates a folder catalog and edits note classification and numeric order, including decimals. Table Mix adds a clickable note table of contents and edits heading levels, positions, and section text. Both use the same Vault API implementation across Windows, Android, iPhone, and iPad.
+Data Mix maintains a live folder catalog, keeps new notes under Unclassified, and opens a separate editor for note categories and numeric order. Table Mix shows a live clickable outline and opens its heading editor on demand. The note toolbar supports multi-file attachment insertion, Table Mix, page zoom, and General Settings, including shared device and group settings, Baidu transfer folders, and package records. Both use the same Vault API implementation across Windows, Android, iPhone, and iPad.
 
 ## Installation
 
-Once Vault Relay is listed in Obsidian Community Plugins, you can install it there. For manual installation, extract `main.js`, `manifest.json`, and `styles.css` from the [9.21.0 release](https://github.com/ab11158/vault-relay/releases/tag/9.21.0) into the vault's plugins folder under `vault-relay-mix`. Requires Obsidian 1.5.0 or later. If you are upgrading from the original `vault-relay-v4` ID, [migrate your existing settings before enabling Vault Relay Mix](USER-GUIDE.md#从旧插件-id-迁移).
+Once Vault Relay is listed in Obsidian Community Plugins, you can install it there. For manual installation, extract `main.js`, `manifest.json`, and `styles.css` from the [9.22.0 release](https://github.com/ab11158/vault-relay/releases/tag/9.22.0) into the vault's plugins folder under `vault-relay-mix`. Requires Obsidian 1.5.0 or later. If you are upgrading from the original `vault-relay-v4` ID, [migrate your existing settings before enabling Vault Relay Mix](USER-GUIDE.md#从旧插件-id-迁移).
 
 ## Network and file access
 
@@ -18,7 +18,7 @@ Once Vault Relay is listed in Obsidian Community Plugins, you can install it the
 
 ## 中文使用说明
 
-Vault Relay 使用增量 ZIP 在多端传输笔记和附件。同步前先审核，可核对同一路径的冲突内容，也可以把受限笔记定向开放给指定设备。可以通过百度网盘网页或 App 传包，也可以用其他方式传包。使用百度网盘无需申请 API、开通网盘会员或自建同步服务器。
+Vault Relay 使用增量 ZIP 在多端传输笔记和附件，并在写入前审核变更、处理冲突或向指定设备开放受限笔记。Data Mix 用于维护文件夹总目录与笔记分类排序，Table Mix 提供可编辑的笔记标题目录，笔记工具栏还支持一次插入多份附件。增量包可通过百度网盘网页或 App 传输，也可使用其他方式；无需申请百度 API、开通网盘会员或自建同步服务器。
 
 - [插件特点、详细使用说明和问答](USER-GUIDE.md)
 - [旧版迁移](USER-GUIDE.md#从旧插件-id-迁移)

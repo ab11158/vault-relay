@@ -1180,3 +1180,24 @@
 .vr-note-mix-data-link-row a { overflow-wrap:anywhere; }
 .vr-note-mix-data-category { padding-left:calc(var(--note-mix-level,0) * 16px); font-weight:600; margin-block:8px 4px; }
 @media (max-width:700px) { .vr-note-mix-data-layout { grid-template-columns:minmax(0,1fr); } }
+
+/* Vault Relay Mix 9.22.0 note toolbar and live catalog */
+.vr-note-mix-toc-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-block:4px 8px; }
+.vr-note-mix-toc-header > strong { font-size:1.08em; }
+.vr-note-mix-toc-header > button { min-height:34px; padding-inline:14px; }
+.vr-note-mix-data-catalog { min-width:0; margin-block:10px; }
+.vr-note-mix-data-links { min-width:0; }
+.vr-note-mix-data-category { padding-left:calc(var(--note-mix-level,0) * 16px); font-weight:600; margin-block:8px 4px; }
+.vr-note-mix-data-link-row { padding-left:calc(var(--note-mix-level,0) * 18px); min-height:36px; display:flex; align-items:center; overflow-wrap:anywhere; }
+.vr-note-mix-data-link-row a { overflow-wrap:anywhere; }
+.vr-note-mix-settings { max-height:88vh; overflow-y:auto; }
+.vr-note-mix-settings > details { margin-block:8px; }
+.vr-note-mix-settings .vru-transfer-step { padding:10px; border:1px solid var(--background-modifier-border); border-radius:8px; }
+.vr-note-mix-modal .vr-note-mix-toolbar { gap:6px; }
+.vr-note-mix-modal .vr-note-mix-row-head { align-items:center; }
+.vr-note-mix-modal .vr-note-mix-detail { margin-inline-start:28px; }
+@media (max-width:700px) {
+  .vr-note-mix-settings { width:min(96vw,640px); }
+  .vr-note-mix-modal .vr-note-mix-toolbar button { min-height:42px; }
+  .vr-note-mix-data-link-row { min-height:42px; }
+}

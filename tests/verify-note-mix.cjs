@@ -27,13 +27,20 @@ async function fixture(desktop, ios) {
     await h.adapter.write(path, text);
     return vault.getAbstractFileByPath(path);
   };
+  vault.createBinary = async (path, bytes) => {
+    if (lookup(path)) throw Error('File exists');
+    await h.adapter.write(path, Buffer.from(bytes));
+    const name=path.split('/').pop(), extension=name.split('.').pop();
+    return {path,name,extension};
+  };
   vault.process = async (file, fn) => h.adapter.write(file.path, fn(await h.adapter.read(file.path)));
   h.p.app.workspace.getLeaf = () => ({openFile: async file => {h.opened = file.path;}});
-  return {...h, mix: P.__testing.noteMix, vault};
+  h.p.app.fileManager={getAvailablePathForAttachment:(name)=>'assets/'+name,generateMarkdownLink:(file)=>'[['+file.path+']]'};
+  return {...h, mix: P.__testing.noteMix, attachments:P.__testing.batchAttachments, vault};
 }
 (async () => {
   for (const [name, desktop, ios] of [['Windows', true, false], ['Android', false, false], ['iPad', false, true]]) {
-    const h = await fixture(desktop, ios), {mix, vault} = h;
+    const h = await fixture(desktop, ios), {mix, vault, attachments} = h;
     const original = '\uFEFF---\r\n# Keep this comment\r\n"aliases": ["Alias"]\r\n"other": {"keep": true}\r\n"分类": "旧类"\r\n"顺序": 1\r\n---\r\n# A\r\nOriginal body\r\n';
     const edited = mix.setProperties(original, '新类/子类', 1.5);
     assert.match(edited, /# Keep this comment\r\n/);
@@ -53,6 +60,17 @@ async function fixture(desktop, ios) {
     assert.throws(() => mix.validOrder(''), /有效数字/);
     assert.throws(() => mix.validOrder('Infinity'), /有效数字/);
     assert.equal(mix.validOrder('2.25'), 2.25);
+    await h.write('Attachment source.md','# Attachments\n');
+    let insertedText='';const editor={getCursor:()=>({line:1,ch:0}),replaceRange:(value)=>{insertedText=value;}};
+    const imported=await attachments.copyAndInsert(h.p.app,editor,'Attachment source.md',[
+      {name:'photo.png',arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer},
+      {name:'slides.pdf',arrayBuffer:async()=>new Uint8Array([4,5,6]).buffer}
+    ]);
+    assert.equal(imported.inserted.length,2,'multiple selected attachments are copied in one operation');
+    assert.equal(imported.failed.length,0);
+    assert.match(insertedText,/!\[\[assets\/photo\.png\]\]/,'images are inserted as embeds');
+    assert.match(insertedText,/\[\[assets\/slides\.pdf\]\]/,'non-image attachments are inserted as links');
+    assert.equal((await h.adapter.read('assets/photo.png')).length,3,'attachment bytes are written through the vault');
     await h.write('Folder/A.md', original);
     await h.write('Folder/Sub/B.md', '# B\nBody B\n');
     await h.write('Other.md', '# Outside\n');
@@ -131,7 +149,15 @@ async function fixture(desktop, ios) {
     assert(tocContainer.querySelector('.vr-note-mix-table-layout'),'Table Mix is rendered inline beside its outline');
     assert.equal(tocContainer.querySelector('.vr-note-mix-inline-editor'),null,'Table Mix controls stay beside the outline without a duplicate editor list');
     assert(tocContainer.querySelectorAll('a').length>0,'outline entries remain clickable navigation links');
-    assert(tocContainer.querySelectorAll('button').some(button=>String(button.attrs['aria-label']||'').includes('调整')),'movement controls are separate from links');
+    assert(tocContainer.querySelectorAll('button').some(button=>button.textContent==='编辑'),'Table Mix edit action sits beside the directory');
+    assert.equal(tocContainer.querySelectorAll('button').filter(button=>String(button.attrs['aria-label']||'').includes('调整')).length,0,'normal directory stays clean; editing controls live in the modal');
+    const dataContainer=new mix.MixModal(h.p,'data','Folder').contentEl;
+    await mix.renderDataCatalog(h.p,dataContainer,'Folder',{sourcePath:'Folder/总目录.md'});
+    assert(dataContainer.querySelector('.vr-note-mix-inline-editor')===null,'Data Mix editor is not permanently embedded in the catalog');
+    assert(dataContainer.querySelectorAll('button').some(button=>button.textContent==='编辑'),'Data Mix edit action sits at the top of the catalog');
+    const grouped=mix.dataRows([{path:'Folder/A.md',title:'A',category:'分类',order:1},{path:'Folder/B.md',title:'B',category:'',order:2}]);
+    assert.equal(grouped.at(-2).title,'未分类','uncategorized group stays at the bottom');
+    assert.equal(grouped.at(-1).title,'B','new notes remain under the final uncategorized section');
     const before=await h.adapter.read('Table.md');
     await h.write('Table.md',before+'External change\n');
     await assert.rejects(mix.commit(vault,[{path:'Table.md',before,after:'bad'}]),/变化/);
@@ -146,6 +172,10 @@ async function fixture(desktop, ios) {
     assert.equal(menu[0].title,'打开总目录分类与排序'); assert.equal(menu[0].section,'action');
     let noteMenu=[];h.workspaceEvents.get('file-menu')({addItem(fn){const item={setTitle(value){this.title=value;return this;},setIcon(){return this;},setSection(value){this.section=value;return this;},onClick(fn){this.callback=fn;return this;}};fn(item);noteMenu.push(item);}}, {path:'Folder/A.md',parent:{path:'Folder'}});
     assert.equal(noteMenu[0].title,'打开总目录分类与排序','note context menu also opens its parent folder catalog');
+    mix.installNoteActions(h.p);
+    const leafChange=h.workspaceEvents.get('active-leaf-change'),actions=[];
+    leafChange({view:{getViewType:()=> 'markdown',addAction:(icon,title,callback)=>actions.push({icon,title,callback})}});
+    assert.deepEqual(actions.map(item=>item.title),['插入附件','生成或编辑 Table Mix','页面缩放','一般设置'],'all note toolbar actions install on Markdown views');
     console.log('PASS '+name+' Data Mix/Table Mix properties, nested moves, catalog, selection, save, stale writes, rollback and folder entry');
   }
 })().catch(error=>{console.error(error);process.exitCode=1;});

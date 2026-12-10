@@ -19366,39 +19366,28 @@ const VRNoteMix = (() => {
     for (const row of rows) {
       while (stack.length && stack.at(-1).level >= row.level) stack.pop();
       if (row.kind === 'category') stack.push(row);
-      else row.category = stack.map(parent => parent.title).join('/');
+      else row.category = stack.filter(parent => !parent.uncategorized).map(parent => parent.title).join('/');
     }
   }
   function dataRows(notes) {
-    const rows = [], categories = new Map();
-    const sorted = notes.slice().sort((a, b) => a.order - b.order || a.path.localeCompare(b.path));
+    const roots = [], categories = new Map(), sorted = notes.slice().sort((a, b) => a.order - b.order || a.path.localeCompare(b.path));
     for (const note of sorted) {
-      const parts = categoryParts(note.category);
-      let parent = '';
-      for (let i = 0; i < parts.length; i++) {
-        const key = [...parts.slice(0, i + 1)].join('/');
-        if (!categories.has(key)) {
-          const row = {id: 'category:' + key, kind: 'category', title: parts[i], level: i + 1};
-          const previous = parent ? categories.get(parent) : null;
-          let index = previous ? rows.indexOf(previous) + 1 : rows.length;
-          if (previous) while (index < rows.length && rows[index].level > previous.level) index++;
-          rows.splice(index, 0, row);
-          categories.set(key, row);
-        }
-        parent = key;
+      const parts = categoryParts(note.category), parentKey = parts.join('/');
+      if (!parts.length) continue;
+      let children = roots, key = '';
+      for (const part of parts) {
+        key = key ? key + '/' + part : part;
+        let category = categories.get(key);
+        if (!category) { category = {kind:'category', title:part, key, children:[]}; categories.set(key,category); children.push(category); }
+        children = category.children;
       }
-      const row = {...note, id: note.path, kind: 'note', level: parts.length + 1};
-      let index = rows.length;
-      if (parent) {
-        const group = categories.get(parent);
-        index = rows.indexOf(group) + 1;
-        while (index < rows.length && rows[index].level > group.level) index++;
-      } else {
-        index = rows.findIndex(item => item.kind === 'category');
-        if (index < 0) index = rows.length;
-      }
-      rows.splice(index, 0, row);
+      children.push({kind:'note',note});
     }
+    const rows=[];
+    const flatten=(items,level)=>{for(const item of items){if(item.kind==='category'){const row={id:'category:'+item.key,kind:'category',title:item.title,level};rows.push(row);flatten(item.children,level+1);}else rows.push({...item.note,id:item.note.path,kind:'note',level});}};
+    flatten(roots,1);
+    rows.push({id:'category:__uncategorized__',kind:'category',title:'未分类',level:1,uncategorized:true});
+    for(const note of sorted.filter(item=>!categoryParts(item.category).length))rows.push({...note,id:note.path,kind:'note',level:2});
     return rows;
   }
   function subtreeEnd(rows, index) {
@@ -19783,6 +19772,14 @@ const VRNoteMix = (() => {
       input.value = '';
       this.changed(); this.renderList();
     }
+    deleteCategory(row) {
+      if (row.uncategorized) return;
+      const start = this.rows.indexOf(row), end = subtreeEnd(this.rows, start);
+      for (const child of this.rows.slice(start + 1, end)) if (child.kind === 'note') child.category = '';
+      this.rows.splice(start, end - start);
+      this.selected.delete(row.id);
+      this.changed(); this.renderList();
+    }
     field(parent, label, value, update, type = 'text') {
       const line = element(parent, 'label', undefined, 'vr-note-mix-field');
       element(line, 'span', label);
@@ -19806,9 +19803,6 @@ const VRNoteMix = (() => {
       this.status = element(c, 'p', this.error || (this.dirty() ? '有未保存的修改' : '修改后请点保存'), 'vr-note-mix-status');
       this.saveButton.disabled = !!this.error;
       if (this.error) return;
-      element(c, 'p', this.kind === 'data'
-        ? '分类用 / 分隔层级。顺序支持小数；上下移动和拖动后按 1 递增重新编号。总目录包含笔记标题和链接。'
-        : '请在需要作为标题和子标题的内容前加 # 和 ##，井号后加空格。移动标题会连同其正文和子标题一起移动。保存后在顶部生成可点击目录。', 'vr-note-mix-help');
       const tools = element(c, 'div', undefined, 'vr-note-mix-toolbar');
       action(tools, '全选', () => { for (const row of this.visibleRows()) this.selected.add(row.id); this.renderList(); });
       action(tools, '反选', () => { for (const row of this.visibleRows()) this.selected.has(row.id) ? this.selected.delete(row.id) : this.selected.add(row.id); this.renderList(); });
@@ -19820,37 +19814,9 @@ const VRNoteMix = (() => {
       sorting.value = this.sort;
       sorting.addEventListener('change', () => { this.sort = sorting.value; this.anchor = null; this.renderList(); });
       if (this.kind === 'data') {
-        const batch = element(c, 'div', undefined, 'vr-note-mix-toolbar');
-        const category = element(batch, 'input');
-        category.placeholder = '批量分类，如 学习/语文';
-        category.setAttribute('aria-label', '批量分类');
-        action(batch, '应用到勾选笔记', () => {
-          const value = categoryParts(category.value).join('/');
-          const notes = this.rows.filter(row => row.kind === 'note' && this.selected.has(row.id));
-          for (const note of notes) placeInCategory(this.rows, note, value);
-          this.changed(); this.renderList();
-        });
-        const first = element(batch, 'input'); first.type = 'number'; first.step = 'any'; first.value = '1';
-        first.setAttribute('aria-label', '批量排序起始值');
-        action(batch, '勾选项从此值依次加 1', () => {
-          let order = validOrder(first.value);
-          for (const row of this.rows) if (row.kind === 'note' && this.selected.has(row.id)) row.order = order++;
-          this.changed(); this.renderList();
-        });
-        const add = element(c, 'div', undefined, 'vr-note-mix-toolbar');
-        this.categoryName = element(add, 'input'); this.categoryName.placeholder = '分类标题，如 学习/语文';
+        this.categoryName = element(tools, 'input'); this.categoryName.placeholder = '分类标题';
         this.categoryName.setAttribute('aria-label', '新分类标题');
-        action(add, '添加分类标题', () => this.addCategory());
-        action(add, '按属性顺序排列', () => {
-          assignCategories(this.rows);
-          const groups = new Map();
-          for (const row of this.rows) if (row.kind === 'note') {
-            const slots = groups.get(row.category) || []; slots.push(row); groups.set(row.category, slots);
-          }
-          for (const list of groups.values()) list.sort((a, b) => a.order - b.order || a.path.localeCompare(b.path));
-          this.model.rows = this.rows.map(row => row.kind === 'note' ? groups.get(row.category).shift() : row);
-          this.changed(); this.renderList();
-        });
+        action(tools, '添加分类', () => this.addCategory());
       }
       this.list = element(c, 'div', undefined, 'vr-note-mix-list');
       this.renderList();
@@ -19882,7 +19848,13 @@ const VRNoteMix = (() => {
         });
         const title = element(top, 'a', row.title, 'vr-note-mix-title internal-link');
         if(row.kind==='note'){title.setAttribute('href',row.path);title.setAttribute('data-href',row.path);title.addEventListener('click',event=>{event.preventDefault();void this.app.workspace.openLinkText(row.path,this.model.path||catalogPath(this.target),event.ctrlKey||event.metaKey);});}
-        else title.textContent=row.title;
+        else {
+          title.textContent=row.title;
+          if (this.kind === 'data' && row.kind === 'category' && !row.uncategorized) {
+            const remove = action(top, '删除分类', () => this.deleteCategory(row));
+            remove.setAttribute('aria-label', '删除分类 ' + row.title);
+          }
+        }
         const drag = element(top, 'button', '⠿', 'vr-note-mix-drag'); drag.type = 'button';
         drag.setAttribute('aria-label', '按住并拖动 ' + row.title + ' 调整位置');
         let start = null, longPress = null, armed = false, moved = false;
@@ -19917,7 +19889,6 @@ const VRNoteMix = (() => {
         const detail = element(card, 'details', undefined, 'vr-note-mix-detail');
         element(detail, 'summary', '详细内容与编辑');
         if (row.kind === 'note') {
-          element(detail, 'p', row.path, 'vr-note-mix-path');
           element(detail, 'p', '修改时间 · ' + new Date(row.mtime).toLocaleString());
           this.field(detail, '分类', row.category, value => { placeInCategory(this.rows, row, value); this.renderList(); });
           this.field(detail, '顺序', row.order, value => { row.order = validOrder(value); }, 'number');
@@ -20010,7 +19981,9 @@ const VRNoteMix = (() => {
     const text = await plugin.app.vault.read(file), model = outline(text);
     const layout = element(parent, 'div', undefined, 'vr-note-mix-table-layout');
     const toc = element(layout, 'section', undefined, 'vr-note-mix-toc-pane');
-    element(toc, 'strong', 'Table Mix · 笔记目录');
+    const header = element(toc, 'div', undefined, 'vr-note-mix-toc-header');
+    element(header, 'strong', '目录');
+    action(header, '编辑', () => openTable(plugin, file));
     const nav = element(toc, 'nav', undefined, 'vr-note-mix-toc'); nav.setAttribute('aria-label', '笔记目录');
     for (const row of model.rows) {
       const line = element(nav, 'div', undefined, 'vr-note-mix-toc-row');
@@ -20019,45 +19992,32 @@ const VRNoteMix = (() => {
       const destination = sourcePath + '#' + row.title;
       link.setAttribute('href', destination); link.setAttribute('data-href', destination);
       link.addEventListener('click', event => { event.preventDefault(); void plugin.app.workspace.openLinkText(destination, sourcePath, event.ctrlKey || event.metaKey); });
-      const move = element(line, 'span', undefined, 'vr-note-mix-toc-actions');
-      for (const [label,direction] of [['↑','up'],['↓','down'],['←','left'],['→','right']]) action(move,label,async()=>{
-        const editor=new MixModal(plugin,'table',sourcePath); await editor.load(); editor.selected.clear(); editor.selected.add(row.id); editor.move(direction); await editor.save();
-      }).setAttribute('aria-label',label+' 调整 '+row.title);
-      const handle=element(line,'button','⠿','vr-note-mix-drag'); handle.type='button'; handle.setAttribute('aria-label','按住拖动 '+row.title+' 调整目录顺序');
-      let start=null,timer=null,armed=false,moved=false;
-      const clear=()=>{clearTimeout(timer);start=null;armed=false;moved=false;};
-      handle.addEventListener('pointerdown',event=>{if(event.button!==undefined&&event.button!==0)return;start={x:event.clientX,y:event.clientY,id:event.pointerId,type:event.pointerType};armed=event.pointerType!=='touch';moved=false;if(event.pointerType==='touch')timer=setTimeout(()=>{armed=true;},420);handle.setPointerCapture?.(event.pointerId);});
-      handle.addEventListener('pointermove',event=>{if(!start||event.pointerId!==start.id)return;const d=Math.hypot(event.clientX-start.x,event.clientY-start.y);if(d>9)moved=true;if(start.type==='touch'&&!armed&&d>9){clear();return;}if(armed&&moved)event.preventDefault();});
-      handle.addEventListener('pointerup',async event=>{if(!start||event.pointerId!==start.id)return;const ok=armed&&moved;const target=ok&&document.elementFromPoint?.(event.clientX,event.clientY)?.closest('.vr-note-mix-toc-row');clear();if(!target||!ok)return;const targetTitle=target.querySelector('a')?.textContent;const targetRow=model.rows.find(item=>item.title===targetTitle);if(!targetRow)return;const editor=new MixModal(plugin,'table',sourcePath);await editor.load();editor.selected.clear();editor.selected.add(row.id);editor.drop(targetRow.id);await editor.save();});
-      handle.addEventListener('pointercancel',clear);
-      line.appendChild(move);line.appendChild(handle);
     }
-    if (!model.rows.length) element(nav, 'p', '请在正文添加 # 标题或 ## 子标题');
+    if (!model.rows.length) element(nav, 'p', '目录为空');
   }
+
   async function renderDataCatalog(plugin,parent,folder,context) {
     const model=await loadData(plugin,folder);
-    const layout=element(parent,'div',undefined,'vr-note-mix-data-layout');
-    const list=element(layout,'section',undefined,'vr-note-mix-data-links');
-    element(list,'strong','总目录 · 笔记列表');
+    const root=element(parent,'section',undefined,'vr-note-mix-data-catalog');
+    const header=element(root,'div',undefined,'vr-note-mix-toc-header');
+    element(header,'strong','总目录');
+    action(header,'编辑',()=>openData(plugin,folder));
+    const list=element(root,'div',undefined,'vr-note-mix-data-links');
     for(const row of model.rows){
-      if(row.kind==='category'){const heading=element(list,'div','#'.repeat(Math.min(6,row.level))+' '+row.title,'vr-note-mix-data-category');heading.style?.setProperty('--note-mix-level',String(row.level-1));continue;}
-      const line=element(list,'div',undefined,'vr-note-mix-data-link-row');line.style?.setProperty('--note-mix-level',String(row.level-1));
-      const link=element(line,'a',row.title,'internal-link');link.setAttribute('href',row.path);link.setAttribute('data-href',row.path);link.addEventListener('click',event=>{event.preventDefault();void plugin.app.workspace.openLinkText(row.path,context?.sourcePath||catalogPath(folder),event.ctrlKey||event.metaKey);});
+      if(row.kind==='category'){
+        const heading=element(list,'div',row.title,'vr-note-mix-data-category');
+        heading.style?.setProperty('--note-mix-level',String(row.level-1));
+        continue;
+      }
+      const line=element(list,'div',undefined,'vr-note-mix-data-link-row');
+      line.style?.setProperty('--note-mix-level',String(row.level-1));
+      const link=element(line,'a',row.title,'internal-link');
+      link.setAttribute('href',row.path);link.setAttribute('data-href',row.path);
+      link.addEventListener('click',event=>{event.preventDefault();void plugin.app.workspace.openLinkText(row.path,context?.sourcePath||catalogPath(folder),event.ctrlKey||event.metaKey);});
     }
-    if(!model.rows.length)element(list,'p','此文件夹暂无 Markdown 笔记。');
-    const editor=element(layout,'section',undefined,'vr-note-mix-inline-editor');
-    mountInline(plugin,'data',folder,editor,context);
+    if(!model.rows.some(row=>row.kind==='note'))element(list,'p','此文件夹暂无 Markdown 笔记。');
   }
-  function mountInline(plugin, kind, target, parent, context) {
-    const root=element(parent,'div',undefined,'vr-note-mix-inline-host');
-    const editor=new MixModal(plugin,kind,target,root);
-    void editor.load();
-    if(context?.addChild&&OBS.MarkdownRenderChild){
-      class InlineMixChild extends OBS.MarkdownRenderChild { onload(){this.register(()=>{editor.closed=true;root.remove();});} }
-      context.addChild(new InlineMixChild(parent));
-    }
-    return editor;
-  }
+
   function install(plugin) {
     plugin.addCommand({id: 'data-mix', name: 'Data Mix：创建总目录分类与排序（文件夹）', callback: () => {
       const file = plugin.app.workspace?.getActiveFile?.();
@@ -20075,28 +20035,67 @@ const VRNoteMix = (() => {
     }));
     if (plugin.registerMarkdownCodeBlockProcessor) {
       plugin.registerMarkdownCodeBlockProcessor('table-mix', async (_source, parent, context) => {
-        let revision=0,disposed=false;
+        let revision=0,disposed=false,timer;
         const redraw=async()=>{const current=++revision,next=parent.ownerDocument?.createElement('div')||parent.createEl('div');try{await renderTable(plugin,next,context.sourcePath);}catch(error){element(next,'p',String(error.message||error));}if(!disposed&&current===revision){parent.empty();parent.appendChild(next);}};
-        if(OBS.MarkdownRenderChild&&context.addChild){class LiveMixTable extends OBS.MarkdownRenderChild{onload(){let timer;this.registerEvent(plugin.app.vault.on('modify',file=>{if(file.path!==context.sourcePath)return;clearTimeout(timer);timer=setTimeout(()=>void redraw(),180);}));this.register(()=>{disposed=true;revision++;clearTimeout(timer);});}}context.addChild(new LiveMixTable(parent));}
+        if(OBS.MarkdownRenderChild&&context.addChild){
+          class LiveMixTable extends OBS.MarkdownRenderChild { onload(){this.registerEvent(plugin.app.vault.on('modify',file=>{if(file.path!==context.sourcePath)return;clearTimeout(timer);timer=setTimeout(()=>void redraw(),160);}));this.register(()=>{disposed=true;revision++;clearTimeout(timer);});} }
+          context.addChild(new LiveMixTable(parent));
+        }
         await redraw();
       });
-      plugin.registerMarkdownCodeBlockProcessor('data-mix', async (source, parent, context) => {
-        try {
-          const config = JSON.parse(source), folder = safeFolder(config.folder);
-          await renderDataCatalog(plugin,parent,folder,context);
-        } catch (error) { element(parent, 'p', 'Data Mix 配置无效 · ' + String(error.message || error)); }
+      plugin.registerMarkdownCodeBlockProcessor('data-mix', async (source,parent,context)=>{
+        let revision=0,disposed=false,timer;let folder='';
+        const redraw=async()=>{const current=++revision,next=parent.ownerDocument?.createElement('div')||parent.createEl('div');try{await renderDataCatalog(plugin,next,folder,context);}catch(error){element(next,'p','Data Mix 配置无效 · '+String(error.message||error));}if(!disposed&&current===revision){parent.empty();parent.appendChild(next);}};
+        try { const config=JSON.parse(source);folder=safeFolder(config.folder); }
+        catch(error){element(parent,'p','Data Mix 配置无效 · '+String(error.message||error));return;}
+        if(OBS.MarkdownRenderChild&&context.addChild){
+          class LiveDataCatalog extends OBS.MarkdownRenderChild {
+            onload(){
+              const changed=(file,oldPath)=>{const paths=[file?.path||'',typeof oldPath==='string'?oldPath:''];if(paths.every(path=>path===catalogPath(folder)||!path.toLowerCase().endsWith('.md')||folder&&!path.startsWith(folder+'/')))return;clearTimeout(timer);timer=setTimeout(()=>void redraw(),180);};
+              for(const type of ['create','modify','delete'])this.registerEvent(plugin.app.vault.on(type,file=>changed(file)));
+              this.registerEvent(plugin.app.vault.on('rename',(file,oldPath)=>changed(file,oldPath)));
+              this.register(()=>{disposed=true;revision++;clearTimeout(timer);});
+            }
+          }
+          context.addChild(new LiveDataCatalog(parent));
+        }
+        await redraw();
       });
     }
-    if (OBS.PluginSettingTab && plugin.addSettingTab) {
-      class MixSettings extends OBS.PluginSettingTab {
-        display() {
-          this.containerEl.empty();
-          element(this.containerEl, 'h2', '一般设置');
-          element(this.containerEl, 'p', 'Table Mix 位于笔记顶部目录旁；Data Mix 位于「总目录.md」的笔记列表区域。链接用于打开笔记，方向按钮调整位置，触屏拖动请从专用手柄长按开始。');
-        }
-      }
-      plugin.addSettingTab(new MixSettings(plugin.app, plugin));
-    }
+
+    // Note page actions are attached below once Markdown views are ready.
+    installNoteActions(plugin);
+  }
+  function openGeneralSettings(plugin) {
+    const modal=new Modal(plugin.app);
+    modal.onOpen=()=>{
+      modal.contentEl.addClass('vr-note-mix-settings');
+      element(modal.contentEl,'h2','一般设置');
+      const panel=new Panel(plugin.app,plugin);
+      const common=element(modal.contentEl,'details');element(common,'summary','① 公共设置与设备');panel.renderIdentitySettings(common);
+      const baidu=element(modal.contentEl,'details');element(baidu,'summary','② 百度网盘设置');panel.renderBaiduSettings(baidu);
+      const local=element(modal.contentEl,'details');element(local,'summary','本机下载设置');panel.renderDownloadLocation(local);
+      VR606.renderSettings(panel,modal.contentEl);
+    };
+    modal.open();return modal;
+  }
+  const attachedViews=new WeakSet();
+  function installNoteActions(plugin) {
+    const attach=view=>{
+      if(!view||attachedViews.has(view)||typeof view.addAction!=='function'||view.getViewType?.()!=='markdown')return;
+      attachedViews.add(view);
+      view.addAction('paperclip','插入附件',()=>void VRBatchAttachments.openPicker(plugin,view,view.editor));
+      view.addAction('list-tree','生成或编辑 Table Mix',()=>openTable(plugin,view.file||plugin.app.workspace?.getActiveFile?.()));
+      view.addAction('zoom-in','页面缩放',()=>{
+        const current=!!plugin.data.v606Options?.pageZoom;(plugin.data.v606Options||={}).pageZoom=!current;
+        void plugin.persistTransport().then(()=>plugin._vr73Zoom?.setEnabled(!current)).catch(notify);
+        new Notice(!current?'已启用笔记页面双指放缩':'已关闭笔记页面双指放缩',4000);
+      });
+      view.addAction('settings','一般设置',()=>openGeneralSettings(plugin));
+    };
+    const workspace=plugin.app.workspace;
+    workspace?.iterateAllLeaves?.(leaf=>attach(leaf.view));
+    if(workspace?.on)plugin.registerEvent(workspace.on('active-leaf-change',leaf=>attach(leaf?.view)));
   }
   const onload = VaultRelayV4.prototype.onload;
   VaultRelayV4.prototype.onload = async function(...args) {
@@ -20105,18 +20104,59 @@ const VRNoteMix = (() => {
     return result;
   };
   const render = Panel.prototype.render;
-  Panel.prototype.render = function(...args) {
-    const result = render.apply(this, args);
-    if (!this.contentEl.querySelector('.vr-note-mix-console')) {
-      const root = this.contentEl.createEl('section', {cls: 'vr-note-mix-console'});
-      element(root, 'h3', '一般设置');
-      element(root, 'p', 'Table Mix 位于笔记顶部目录旁；Data Mix 位于「总目录.md」的笔记列表区域。');
-      const settings = Array.from(this.contentEl.querySelectorAll('details')).find(detail => detail.querySelector('summary')?.textContent === '设置与连接检查');
-      settings?.after(root);
-    }
-    return result;
-  };
+  Panel.prototype.render = function(...args) { return render.apply(this,args); };
+
   return {frontmatter, setProperties, categoryParts, validOrder, dataRows, assignCategories, moveRows, dropRows,
-    catalogText, outline, outlineText, commit, loadData, openData, openDataCatalog, openTable, renderTable, renderDataCatalog, install, MixModal, placeInCategory};
+    catalogText, outline, outlineText, commit, loadData, openData, openDataCatalog, openTable, renderTable, renderDataCatalog, install, installNoteActions, openGeneralSettings, MixModal, placeInCategory};
 })();
+
+
+/* Batch attachment insertion for the active Markdown editor. */
+const VRBatchAttachments = (() => {
+  function attachmentLink(app,file,sourcePath){
+    const ext=String(file.extension||file.path.split('.').pop()||'').toLowerCase();
+    const generated=app.fileManager?.generateMarkdownLink?.(file,sourcePath);
+    const link=typeof generated==='string'&&generated?generated:'[['+String(file.path).replace(/\\/g,'/')+']]';
+    const image=['png','jpg','jpeg','gif','webp','svg','bmp','avif','heic','tif','tiff'].includes(ext);
+    return image?(link.startsWith('!')?link:'!'+link):(link.startsWith('!')?link.slice(1):link);
+  }
+  async function copyAndInsert(app,editor,sourcePath,files){
+    if(!editor||typeof editor.getCursor!=='function'||typeof editor.replaceRange!=='function')throw Error('请先打开一篇可编辑的笔记');
+    if(!sourcePath)throw Error('无法确定当前笔记路径');
+    const chosen=Array.from(files||[]);if(!chosen.length)return {inserted:[],failed:[]};
+    const cursor=editor.getCursor(),vault=app.vault,inserted=[],failed=[];
+    for(const file of chosen){
+      try{
+        if(!file||typeof file.name!=='string'||typeof file.arrayBuffer!=='function')throw Error('系统未提供可读取的附件');
+        const candidate=app.fileManager?.getAvailablePathForAttachment?.(file.name,sourcePath);
+        const path=await Promise.resolve(candidate);
+        if(typeof path!=='string'||!path||path.startsWith('/')||path.includes('\\')||path.split('/').some(part=>!part||part==='.'||part==='..'))throw Error('无法按当前附件设置确定安全的保存路径');
+        const folder=path.split('/').slice(0,-1).join('/');
+        if(folder&&!await vault.adapter.exists(folder))await Bridge.__testing.ensureVaultFolder(vault.adapter,folder);
+        const bytes=new Uint8Array(await file.arrayBuffer());
+        const saved=await vault.createBinary(path,bytes);
+        inserted.push({file:saved,path,link:attachmentLink(app,saved,sourcePath)});
+      }catch(error){failed.push({name:file?.name||'未知文件',error:String(error?.message||error)});}
+    }
+    if(inserted.length)editor.replaceRange(inserted.map(x=>x.link).join('\n'),cursor);
+    return {inserted,failed};
+  }
+  async function openPicker(plugin,view,editor){
+    if(!view||!editor)view=plugin.app.workspace?.getActiveViewOfType?.(OBS.MarkdownView)||view;
+    editor=editor||view?.editor;
+    if(!view||!editor){new Notice('请先打开一篇可编辑的笔记',5000);return;}
+    const sourcePath=view.file?.path||plugin.app.workspace?.getActiveFile?.()?.path;
+    if(!sourcePath){new Notice('无法确定当前笔记路径',5000);return;}
+    const doc=view.containerEl?.ownerDocument||globalThis.document;
+    if(!doc?.createElement){new Notice('当前设备无法打开附件选择器',5000);return;}
+    const input=doc.createElement('input');input.type='file';input.multiple=true;input.setAttribute('aria-label','选择要插入的一个或多个附件');
+    input.style.position='fixed';input.style.left='-10000px';input.style.width='1px';input.style.height='1px';(doc.body||view.containerEl).appendChild(input);
+    const cleanup=()=>input.remove();
+    input.addEventListener('change',async()=>{const files=Array.from(input.files||[]);cleanup();if(!files.length)return;try{const result=await copyAndInsert(plugin.app,editor,sourcePath,files);const count=result.inserted.length;if(result.failed.length)new Notice('已插入 '+count+' 个附件；'+result.failed.length+' 个失败：'+result.failed.map(x=>x.name+'（'+x.error+'）').join('；'),10000);else new Notice('已插入 '+count+' 个附件',5000);}catch(error){new Notice('插入附件失败：'+String(error?.message||error),8000);}}, {once:true});
+    input.addEventListener('cancel',cleanup,{once:true});input.click();
+  }
+  return {openPicker,copyAndInsert,attachmentLink};
+})();
+
 module.exports.__testing.noteMix = VRNoteMix;
+module.exports.__testing.batchAttachments = VRBatchAttachments;
