@@ -1,7 +1,7 @@
 {
   "id": "vault-relay-mix",
   "name": "Vault Relay Mix",
-  "version": "9.19.0",
+  "version": "9.19.1",
   "minAppVersion": "1.5.0",
   "description": "Sync vaults with a shared GroupID, verify downloaded ZIPs, and review changes before importing.",
   "author": "Vault Relay",

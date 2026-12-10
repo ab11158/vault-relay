@@ -1,7 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),Module=require('node:module'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const root=__dirname,source=process.env.VAULT_RELAY_TEST_SOURCE||path.join(root,'../main.js'),results=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'vault-relay-71-tests-'));fs.mkdirSync(results,{recursive:true});
 const checks=[];let serial=0;
-function load(desktop,ios=false){
+function load(desktop,ios=false,options={}){
  const Platform={isDesktopApp:desktop,isAndroidApp:!desktop&&!ios,isMobileApp:!desktop,isIosApp:ios};
  class Plugin{constructor(app){this.app=app;this.manifest=JSON.parse(fs.readFileSync(path.join(root,'../manifest.json'),'utf8'));}addCommand(){}addRibbonIcon(){}registerEvent(){}registerDomEvent(){}registerInterval(t){clearInterval(t);}}
  class Element {
@@ -45,6 +45,21 @@ function load(desktop,ios=false){
      fn({setValue(v){input.checked=v;return this;},onChange(f){input.addEventListener('change',()=>f(input.checked));return this;}});
      return this;
    }
+ }
+ if(options.browser){
+   const {runInNewContext}=require('node:vm');
+   const obsidian={Platform,Plugin,Modal,Setting,Notice:class{constructor(text){options.notices?.push(text);}}};
+   const externalRequire=name=>{
+     if(name==='obsidian')return obsidian;
+     options.modules?.push(name);
+     throw Error('Android does not provide '+name);
+   };
+   const document=new EventTarget();document.body={querySelectorAll:()=>[],classList:{toggle(){}}};
+   const browser={document,TextDecoder,TextEncoder,URL,Blob,File,btoa,atob,setTimeout,clearTimeout,setInterval,clearInterval,Uint8Array,ArrayBuffer,
+     MutationObserver:class{observe(){}disconnect(){}},crypto:options.crypto??crypto.webcrypto,console:options.console??console};
+   browser.window=browser;browser.self=browser;
+   const wrap=runInNewContext('(function(require,module,exports){'+fs.readFileSync(source,'utf8')+'\n})',browser,{filename:'plugin:vault-relay-mix'});
+   const m={exports:{}};wrap(externalRequire,m,m.exports);return m.exports;
  }
  const old=Module._load;let P;
  try{Module._load=function(n,...a){if(n==='obsidian')return {Platform,Plugin,Modal,Setting,Notice:class{}};return old.call(this,n,...a);};const m=new Module(source,module);m.filename=source;m.paths=Module._nodeModulePaths(root);m._compile(fs.readFileSync(source,'utf8'),source);P=m.exports;}finally{Module._load=old;}
@@ -102,7 +117,7 @@ async function receive(h,packet,confirm=true){
  }
  const q=await h.p.engine.latestPlan();
  const result=h.p.engine.applyPlan?await h.p.engine.applyPlan(q,{allowDeletes:true}):await h.p.engine.safeApply(q,{allowDeletes:true});
- assert.deepEqual(result.errors,[]);await h.p.registerUndoFromNative(result,q,'隔离集成确认');
+ assert.deepEqual(Array.from(result.errors),[]);await h.p.registerUndoFromNative(result,q,'隔离集成确认');
  await h.p.v5217CleanupIncoming();
  assert(!await h.adapter.exists('VaultRelay-Transfer/inbox/'+packet.rec.name),'Confirmed inbox original should clean');
  return reviewed;
@@ -186,6 +201,6 @@ async function main(){
  checks.push('Changed work bytes are retained, even when carrier itself is valid');
  fs.writeFileSync(path.join(results,'fixtures.json'),JSON.stringify({windows:a.base,mobile:b.base,conflict:conflict.base},null,2));
 }
-module.exports={host,publish,receive,Windows,Mobile,IOS,group,A,B,sha,results};
+module.exports={load,host,publish,receive,Windows,Mobile,IOS,group,A,B,sha,results};
 if(require.main===module)main().then(()=>{fs.writeFileSync(path.join(results,'integration.json'),JSON.stringify({status:'PASS',scope:'Actual production Windows/mobile engine modules with isolated filesystem and mocked Obsidian host; no devices installed',checks},null,2));console.log('PASS '+checks.length+' integration groups');}).catch(e=>{console.error(e);process.exitCode=1;});
 

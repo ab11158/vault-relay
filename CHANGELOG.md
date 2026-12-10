@@ -1,3 +1,9 @@
+# 9.19.1
+
+- 移动端 ZIP 组件不再尝试加载 Node.js `stream` 模块。
+- 移动端启用时，读取或保存设置、生成设备身份等初始化异常会提示具体原因。
+
+
 # 9.19.0
 
 - Restore the full Vault Relay console, settings, incremental sync, review, privacy, history and cross-vault copy.
