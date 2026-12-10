@@ -1120,3 +1120,31 @@
 @media (forced-colors:active) {
   :is(.vr603-file-title,.vr603-all-files,.vru-file-select-all) > input[type=checkbox] {appearance:auto!important; -webkit-appearance:auto!important}
 }
+
+/* Shared note-management layout for Windows, Android, iPhone and iPad. */
+.vr-note-mix-modal { width: min(1040px, 96vw); max-width: 96vw; }
+.vr-note-mix { min-width: 0; }
+.vr-note-mix-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.vr-note-mix-toolbar input { min-width: 100px; max-width: 100%; flex: 1 1 160px; }
+.vr-note-mix-toolbar input[type="number"] { flex: 0 1 130px; }
+.vr-note-mix-status, .vr-note-mix-help, .vr-note-mix-path { color: var(--text-muted); overflow-wrap: anywhere; }
+.vr-note-mix-list { margin-block: 12px; }
+.vr-note-mix-row { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 10px; margin: 8px 0 8px min(calc(var(--note-mix-level, 0) * 18px), 18%); }
+.vr-note-mix-row-head { display: flex; align-items: center; gap: 8px; }
+.vr-note-mix-pick { flex: 1; text-align: left; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 36px; color: var(--text-muted); background: var(--background-secondary); }
+.vr-note-mix-pick.is-selected { color: var(--text-on-accent); background: var(--interactive-accent); }
+.vr-note-mix-detail { margin: 10px 0 0 20px; padding-left: 12px; border-left: 2px solid var(--background-modifier-border); }
+.vr-note-mix-detail summary { cursor: pointer; color: var(--text-muted); }
+.vr-note-mix-field { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.vr-note-mix-field span { flex: 0 0 70px; }
+.vr-note-mix-field input { flex: 1 1 160px; min-width: 100px; max-width: 100%; }
+.vr-note-mix-detail textarea { width: 100%; min-height: 120px; margin-top: 8px; }
+.vr-note-mix-drag { touch-action: none; cursor: grab; }
+.vr-note-mix-toc { display: flex; flex-direction: column; gap: 6px; margin-block: 12px; }
+.vr-note-mix-toc a { display: block; padding-left: calc(var(--note-mix-level, 0) * 16px); overflow-wrap: anywhere; }
+.vr-note-mix-console { margin-block: 12px; }
+@media (max-width: 600px) {
+  .vr-note-mix-row { margin-left: min(calc(var(--note-mix-level, 0) * 9px), 12%); padding: 8px; }
+  .vr-note-mix-detail { margin-left: 8px; padding-left: 8px; }
+  .vr-note-mix-toolbar button { min-height: 36px; }
+}

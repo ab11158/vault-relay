@@ -2179,6 +2179,8 @@ function createUnifiedPanel() {
       part("插件特色",["通过百度网盘网页或 App 传输增量 ZIP，省去自建同步服务器的费用，无需申请百度网盘 API 或开通百度网盘会员。","全部功能免费使用。爱发电赞助完全自愿，不影响功能、更新或问题反馈。","支持多端增量同步、知识库比对和隐私笔记定向开放。"],[]);
       part("一、升级与安全规则",["升级时保留本机 data.json，其中有群组、设备身份、隐私设置和同步记录。","上传前预览，接收后审核。接收状态随下一份增量 ZIP 的同步清单回传。清单区分已校验、已确认处理和按规则忽略，回收本机发送包仍需核对凭据。","outbox 为封装工作区，outgoing 保存传输成品，inbox 归集接收原件；内部版本保存在 internal/core。"],[]);
       part("二、百度设置：只填短路径，两种目录入口",["上传和下载目录填写 /示例目录/共享区 这样的短路径，内部只补齐一次 /_pcs_.workspace。不要把 Windows 盘路径填到网盘目录框。", "上传入口使用百度 /disk/main，下载入口使用 /disk/synchronization。上传与下载目录独立按群组保存；输入框编辑不会立即保存，只读取已保存的当前目录配置。", "云端清单与自动下载尚未接入，仍需在网盘选择文件。浏览器电脑版由用户设置，插件不能强制切换网页模式。Windows 自动运输另使用已配置的本地同步目录。", "圈③按网盘里的实际目录名称填写，例如 /00Obsidian/VaultRelay-Transfer/test3。发送端先保存圈②上传和圈③下载目录，再生成首包。接收端可选取首包加入群组，校验通过后从包中带入圈③目录，并补填本机该群组尚未设置的圈②上传目录。"],[]);
+      part("Data Mix · 文件夹总目录、分类和排序",["在文件夹菜单的创建副本下方点击「创建总目录分类与排序（文件夹）」，读取该文件夹和子文件夹笔记，保存后生成总目录.md。", "逐项勾选、全选、反选及 Windows Shift 连选后，可批量设置分类、顺序、上下左右移动或拖动。分类用 / 分隔层级，顺序支持小数。手填数值后点「按属性顺序排列」，上下移动或拖动则按当前目录次序从 1 重新编号。", "保存会更新笔记的「分类」「顺序」属性与总目录。其他属性和注释保留。已有总目录管理区段外的内容保留。刷新重新读取，取消关闭，有草稿时可保存、放弃或继续编辑。"],[]);
+      part("Table Mix · 当前笔记目录与大纲",["先打开 Markdown 笔记，再从控制台一般设置或插件设置页点击 Table Mix。正文中以 # 空格和 ## 空格标记标题、子标题。", "逐项或批量选择标题，上下左右移动或拖动。标题移动时带上所属正文与子标题。展开详细内容可编辑标题文字和正文。", "保存后在正文顶部、笔记属性下方插入 table-mix 目录代码块，阅读视图或实时预览显示目录链接。目录中的编辑按钮可再次打开编辑器。重复保存更新同一目录块。保存、取消、刷新均处理未保存草稿。", "若编辑期间原笔记发生变化，保存会提示刷新。批量写入失败会尝试恢复已写项，无法恢复的项目显示路径及保存前原文。"],[]);
       part("三、第一步：生成与上传 ZIP",["扫描自动选择安全新增和修改；本机已删除候选单独确认发布删除版本。","本轮正文和同步清单封装成增量 ZIP，保存在 outgoing。核验传输包、版本副本及账本后，清理对应的 outbox 工作文件。","生成或本地排队不代表已上传云端。待回传的接收状态保存在本机，随下一份增量 ZIP 发送。"],[]);
       part("四、第二步：从同步空间下载原件",["从百度网盘网页或 App 下载。在系统「设置 → App → Safari 浏览器 → 下载 → 其他」选择当前知识库中的 VaultRelay-Transfer/Dbox。旧版系统可从「设置 → Safari 浏览器」进入。 如果无法选择 Dbox，可用「文件」在下载后移动原 ZIP。","如果 iPhone／iPad 的百度网盘 App 未显示同步空间，发送端可用微信等发送原 ZIP。接收端用「保存到‘文件’」保存到当前库的 Dbox 后点刷新，也可用「查看下载的文件 → 添加外部 ZIP」选取。未加入群组时可选中一份普通增量 ZIP，确认加入包所属群组后继续审核导入。","下载或手动接收的原件归集到 inbox，整包及内层内容校验后登记接收状态。笔记仍须审核确认导入。","校验工作副本位于 internal/staging，正式版本位于 internal/core；正式笔记仍需审核确认。"],[]);
       part("五、第三步：审核与确认导入",["确认导入前重核本机内容和版本。更新、删除前保存一份安全备份，撤销记录直接引用。","目标内容核验通过且所需普通 回执 已持久保存后，清理对应 inbox 原件及 staging；失败、冲突、未确认项保留。"],[]);
@@ -19291,3 +19293,789 @@ module.exports.__testing.v73Zoom=VR73Zoom;
 module.exports.__testing.v761={vault:VR761Vault,upload:VR761Upload};
 
 module.exports.__testing.v78={dialogs:VR78Dialogs};
+
+// Note management shares the same Vault API implementation on desktop and mobile.
+const VRNoteMix = (() => {
+  const {Modal, Notice, parseYaml, stringifyYaml} = OBS;
+  const START = '<!-- vault-relay:data-mix:start -->';
+  const END = '<!-- vault-relay:data-mix:end -->';
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const notify = error => new Notice(String(error?.message || error), 9000);
+  const element = (parent, tag, text, cls) => parent.createEl(tag, {text, cls});
+  function action(parent, text, run) {
+    const button = element(parent, 'button', text);
+    button.type = 'button';
+    button.addEventListener('click', () => Promise.resolve().then(run).catch(notify));
+    return button;
+  }
+  function frontmatter(text) {
+    const match = /^(\uFEFF?---[ \t]*\r?\n)((?:[\s\S]*?\r?\n)?)((?:---|\.\.\.)[ \t]*(?:\r?\n|$))/.exec(text);
+    if (!match) return {data: {}, end: 0, bom: text.startsWith('\uFEFF') ? '\uFEFF' : ''};
+    const data = parseYaml(match[2]) || {};
+    if (typeof data !== 'object' || Array.isArray(data)) throw Error('笔记属性应为键值形式，请先检查 YAML');
+    return {data, yaml: match[2], header: match[1], footer: match[3], end: match[0].length, bom: text.startsWith('\uFEFF') ? '\uFEFF' : ''};
+  }
+  function setProperties(text, category, order) {
+    const meta = frontmatter(text), eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const changes = {};
+    if (categoryParts(meta.data['分类']).join('/') !== category || meta.data['分类'] === undefined) changes['分类'] = category;
+    if (meta.data['顺序'] !== order) changes['顺序'] = order;
+    if (!Object.keys(changes).length) return text;
+    if (!meta.end) {
+      const yaml = stringifyYaml(changes).trimEnd().replace(/\r?\n/g, eol);
+      return meta.bom + '---' + eol + yaml + eol + '---' + eol + text.slice(meta.bom.length);
+    }
+    // Patch only the requested top-level properties, preserving other YAML and comments.
+    const lines = meta.yaml ? meta.yaml.replace(/\r?\n$/, '').split(/\r?\n/) : [];
+    for (const [key, value] of Object.entries(changes)) {
+      const matcher = new RegExp(`^(?:${key}|"${key}"|'${key}')[ \t]*:`);
+      const start = lines.findIndex(line => matcher.test(line));
+      const replacement = JSON.stringify(key) + ': ' + JSON.stringify(value);
+      if (start < 0) lines.push(replacement);
+      else {
+        let end = start + 1;
+        while (end < lines.length && (/^[ \t]+\S/.test(lines[end]) || !lines[end].trim())) end++;
+        const comments = lines.slice(start, end).filter(line => /^\s*#/.test(line));
+        lines.splice(start, end - start, replacement, ...comments);
+      }
+    }
+    const yaml = lines.join(eol), checked = parseYaml(yaml);
+    const expected = {...meta.data, ...changes};
+    if (!checked || Object.keys(expected).some(key => JSON.stringify(expected[key]) !== JSON.stringify(checked[key])) || Object.keys(checked).length !== Object.keys(expected).length) {
+      throw Error('此笔记的 YAML 属性格式无法安全更新，请先将分类和顺序设为顶层属性');
+    }
+    return meta.header + yaml + eol + meta.footer + text.slice(meta.end);
+  }
+  function categoryParts(value) {
+    const parts = String(value ?? '').split('/').map(part => part.trim()).filter(Boolean);
+    if (parts.length > 6 || parts.some(part => /[\r\n]/.test(part))) throw Error('分类最多六级，请用 / 分隔');
+    return parts;
+  }
+  function validOrder(value) {
+    if (String(value).trim() === '' || !Number.isFinite(Number(value))) throw Error('顺序请输入有效数字，可以使用小数');
+    return Number(value);
+  }
+  function safeFolder(folder) {
+    const path = String(folder || '').replace(/\/$/, '');
+    if (path.startsWith('/') || path.includes('\\') || path.split('/').some(part => part === '..' || part === '.')) throw Error('文件夹路径无效');
+    return path;
+  }
+  function catalogPath(folder) { return (folder ? folder + '/' : '') + '总目录.md'; }
+  function assignCategories(rows) {
+    const stack = [];
+    for (const row of rows) {
+      while (stack.length && stack.at(-1).level >= row.level) stack.pop();
+      if (row.kind === 'category') stack.push(row);
+      else row.category = stack.map(parent => parent.title).join('/');
+    }
+  }
+  function dataRows(notes) {
+    const rows = [], categories = new Map();
+    const sorted = notes.slice().sort((a, b) => a.order - b.order || a.path.localeCompare(b.path));
+    for (const note of sorted) {
+      const parts = categoryParts(note.category);
+      let parent = '';
+      for (let i = 0; i < parts.length; i++) {
+        const key = [...parts.slice(0, i + 1)].join('/');
+        if (!categories.has(key)) {
+          const row = {id: 'category:' + key, kind: 'category', title: parts[i], level: i + 1};
+          const previous = parent ? categories.get(parent) : null;
+          let index = previous ? rows.indexOf(previous) + 1 : rows.length;
+          if (previous) while (index < rows.length && rows[index].level > previous.level) index++;
+          rows.splice(index, 0, row);
+          categories.set(key, row);
+        }
+        parent = key;
+      }
+      const row = {...note, id: note.path, kind: 'note', level: parts.length + 1};
+      let index = rows.length;
+      if (parent) {
+        const group = categories.get(parent);
+        index = rows.indexOf(group) + 1;
+        while (index < rows.length && rows[index].level > group.level) index++;
+      } else {
+        index = rows.findIndex(item => item.kind === 'category');
+        if (index < 0) index = rows.length;
+      }
+      rows.splice(index, 0, row);
+    }
+    return rows;
+  }
+  function subtreeEnd(rows, index) {
+    let end = index + 1;
+    if (rows[index].kind === 'note') return end;
+    while (end < rows.length && rows[end].level > rows[index].level) end++;
+    return end;
+  }
+  function selectedRoots(rows, selected) {
+    const roots = [];
+    for (let i = 0; i < rows.length;) {
+      if (selected.has(rows[i].id)) {
+        const end = subtreeEnd(rows, i);
+        roots.push({row: rows[i], end, start: i});
+        i = end;
+      } else i++;
+    }
+    return roots;
+  }
+  function moveRows(rows, selected, direction) {
+    const roots = selectedRoots(rows, selected);
+    if (direction === 'down') roots.reverse();
+    for (const root of roots) {
+      const start = rows.indexOf(root.row), end = subtreeEnd(rows, start);
+      const block = rows.slice(start, end), level = root.row.level;
+      if (direction === 'left' || direction === 'right') {
+        const delta = direction === 'left' ? -1 : 1;
+        const maximum = block.some(row => row.kind === 'note') ? 7 : 6;
+        if (level + delta < 1 || block.some(row => row.level + delta > (row.kind === 'note' ? 7 : 6))) continue;
+        if (direction === 'right') {
+          const previous = rows.slice(0, start).findLast(row => row.level <= level);
+          if (!previous || previous.kind === 'note' || previous.level !== level || maximum < level + delta) continue;
+        }
+        if (direction === 'left') {
+          const parent = rows.slice(0, start).findLast(row => row.level < level);
+          if (parent) {
+            const target = subtreeEnd(rows, rows.indexOf(parent));
+            rows.splice(start, block.length);
+            rows.splice(target - block.length, 0, ...block);
+          }
+        }
+        block.forEach(row => { row.level += delta; });
+        continue;
+      }
+      if (direction === 'up') {
+        let before = start - 1;
+        while (before >= 0 && rows[before].level > level) before--;
+        if (before < 0 || rows[before].level !== level || selected.has(rows[before].id)) continue;
+        rows.splice(start, block.length);
+        rows.splice(before, 0, ...block);
+      } else {
+        if (end >= rows.length || rows[end].level !== level || selected.has(rows[end].id)) continue;
+        const target = subtreeEnd(rows, end);
+        rows.splice(start, block.length);
+        rows.splice(target - block.length, 0, ...block);
+      }
+    }
+    return rows;
+  }
+  function dropRows(rows, selected, targetId) {
+    const roots = selectedRoots(rows, selected);
+    const moving = new Set(roots.flatMap(root => rows.slice(root.start, root.end)));
+    const target = rows.find(row => row.id === targetId);
+    if (!target || moving.has(target)) return false;
+    const block = rows.filter(row => moving.has(row));
+    const remaining = rows.filter(row => !moving.has(row));
+    remaining.splice(remaining.indexOf(target), 0, ...block);
+    rows.splice(0, rows.length, ...remaining);
+    return true;
+  }
+  function renumber(rows) {
+    let order = 0;
+    for (const row of rows) if (row.kind === 'note') row.order = ++order;
+    assignCategories(rows);
+  }
+  function catalogText(rows, folder, old) {
+    assignCategories(rows);
+    const layout = rows.map(row => row.kind === 'note' ? {id: row.id, category: row.category, order: row.order} : {id: row.id, kind: row.kind, title: row.title, level: row.level});
+    const lines = [START, '# 总目录', '', '```data-mix', JSON.stringify({folder, layout}), '```', ''];
+    for (const row of rows) {
+      if (row.kind === 'category') lines.push('#'.repeat(row.level) + ' ' + row.title, '');
+      else {
+        const path = row.path.replace(/\.md$/i, '').replace(/\|/g, '&#124;');
+        const label = row.title.replace(/[\[\]|\r\n]/g, ' ');
+        lines.push('  '.repeat(Math.max(0, row.level - 1)) + '- [[' + path + '|' + label + ']]');
+      }
+    }
+    lines.push('', END);
+    const managed = lines.join('\n');
+    const start = old.indexOf(START), end = old.indexOf(END);
+    if (start >= 0 && end >= start) return old.slice(0, start) + managed + old.slice(end + END.length);
+    return old + (old && !old.endsWith('\n\n') ? '\n\n' : '') + managed + '\n';
+  }
+  function outline(text) {
+    const meta = frontmatter(text);
+    const lines = text.match(/[^\n]*\n|[^\n]+$/g) || [];
+    const starts = [];
+    let offset = 0, fence = null, comment = false;
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index], clean = line.replace(/\r?\n$/, '');
+      if (offset < meta.end) { offset += line.length; continue; }
+      if (comment) {
+        if (clean.includes('-->')) comment = false;
+        offset += line.length; continue;
+      }
+      if (/^ {0,3}<!--/.test(clean)) {
+        comment = !clean.includes('-->');
+        offset += line.length; continue;
+      }
+      if (fence) {
+        if (new RegExp('^ {0,3}' + fence.char + '{' + fence.length + ',}[ \\t]*$').test(clean)) fence = null;
+        offset += line.length; continue;
+      }
+      const fenced = /^ {0,3}(`{3,}|~{3,})/.exec(clean);
+      if (fenced) { fence = {char: fenced[1][0], length: fenced[1].length}; offset += line.length; continue; }
+      const heading = /^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$/.exec(clean);
+      const underline = lines[index + 1]?.replace(/\r?\n$/, '');
+      if (heading) {
+        starts.push({start: offset, length: line.length, title: (heading[2] || '').replace(/[ \t]+#+[ \t]*$/, '').trim(), level: heading[1].length});
+      } else if (clean.trim() && !/^\s*(?:>|[-+*]\s|\d+[.)]\s| {4}|\t)/.test(clean) && /^ {0,3}(?:=+|-+)[ \t]*$/.test(underline || '')) {
+        starts.push({start: offset, length: line.length + lines[index + 1].length, title: clean.trim(), level: underline.trim()[0] === '=' ? 1 : 2});
+        offset += line.length + lines[++index].length;
+        continue;
+      }
+      offset += line.length;
+    }
+    return {
+      prefix: text.slice(0, starts[0]?.start ?? text.length),
+      rows: starts.map((heading, index) => ({
+        id: 'heading:' + index, kind: 'heading', title: heading.title, level: heading.level,
+        originalTitle: heading.title, originalLevel: heading.level,
+        rawHeading: text.slice(heading.start, heading.start + heading.length),
+        body: text.slice(heading.start + heading.length, starts[index + 1]?.start ?? text.length)
+      })),
+      eol: text.includes('\r\n') ? '\r\n' : '\n'
+    };
+  }
+  function stripTableBlock(prefix) {
+    // Only remove the plugin's standalone fenced block, leaving other fences intact.
+    const lines = prefix.match(/[^\n]*\n|[^\n]+$/g) || [];
+    const output = [];
+    let fence = null, own = false, skipBlank = false;
+    for (const line of lines) {
+      if (skipBlank) { skipBlank = false; if (!line.trim()) continue; }
+      const clean = line.replace(/\r?\n$/, '');
+      if (!fence) {
+        const open = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)$/.exec(clean);
+        if (open) { fence = {char: open[1][0], length: open[1].length}; own = open[2].trim() === 'table-mix'; }
+        if (!own) output.push(line);
+      } else {
+        if (!own) output.push(line);
+        if (new RegExp('^ {0,3}' + fence.char + '{' + fence.length + ',}[ \\t]*$').test(clean)) { skipBlank = own; fence = null; own = false; }
+      }
+    }
+    return output.join('');
+  }
+  function outlineText(model) {
+    const prefix = stripTableBlock(model.prefix), meta = frontmatter(prefix), eol = model.eol;
+    const block = (meta.end && !prefix.slice(0, meta.end).endsWith('\n') ? eol : '') + '```table-mix' + eol + '```' + eol + eol;
+    const at = meta.end || meta.bom.length;
+    let text = prefix.slice(0, at) + block + prefix.slice(at);
+    for (const row of model.rows) {
+      if (text && !text.endsWith('\n')) text += eol;
+      const heading = row.title === row.originalTitle && row.level === row.originalLevel
+        ? row.rawHeading : '#'.repeat(row.level) + ' ' + row.title + eol;
+      text += heading;
+      if (row.body && !heading.endsWith('\n')) text += eol;
+      text += row.body;
+    }
+    return text;
+  }
+  async function guardedWrite(vault, path, before, after) {
+    assertVaultContentDestination(vault, path);
+    const file = vault.getAbstractFileByPath(path);
+    if (before === null) {
+      if (file) throw Error('保存前已出现同名文件，请刷新后重试 · ' + path);
+      return vault.create(path, after);
+    }
+    if (!file || file.extension !== 'md') throw Error('文件已删除或移动，请刷新 · ' + path);
+    await vault.process(file, current => {
+      if (current !== before) throw Error('文件已被其他操作修改，请刷新 · ' + path);
+      return after;
+    });
+    return file;
+  }
+  async function commit(vault, changes) {
+    const written = [];
+    for (const change of changes) {
+      const file = vault.getAbstractFileByPath(change.path);
+      const text = file ? await vault.read(file) : null;
+      if (text !== change.before) throw Error('保存前文件已有变化，请刷新 · ' + change.path);
+    }
+    try {
+      for (const change of changes) {
+        if (change.before === change.after) continue;
+        await guardedWrite(vault, change.path, change.before, change.after);
+        written.push(change);
+      }
+    } catch (error) {
+      const failed = [];
+      for (const change of written.reverse()) {
+        try {
+          if (change.before === null) {
+            const file = vault.getAbstractFileByPath(change.path);
+            if (file && await vault.read(file) === change.after) await vault.delete(file);
+            else throw Error('新文件已变化');
+          } else await guardedWrite(vault, change.path, change.after, change.before);
+        } catch (_) { failed.push(change.path); }
+      }
+      if (failed.length) {
+        error.message += '。以下文件在保存后发生变化，请核对其当前内容 · ' + failed.join('、');
+        error.noteMixRecovery = changes.filter(change => failed.includes(change.path));
+      }
+      throw error;
+    }
+  }
+  async function loadData(plugin, folder) {
+    const vault = plugin.app.vault, path = catalogPath(safeFolder(folder));
+    assertVaultContentDestination(vault, path);
+    const totalFile = vault.getAbstractFileByPath(path);
+    const total = totalFile ? await vault.read(totalFile) : null;
+    const notes = [], originals = new Map();
+    for (const file of vault.getMarkdownFiles()) {
+      if (file.path === path || folder && !file.path.startsWith(folder + '/')) continue;
+      if (file.path.startsWith('VaultRelay-Transfer/') || isObsidianConfigPath(vault, file.path)) continue;
+      const text = await vault.read(file);
+      if (text.includes(START) && text.includes(END)) continue;
+      const meta = frontmatter(text).data, order = Number(meta['顺序']);
+      notes.push({path: file.path, title: file.basename, category: categoryParts(meta['分类']).join('/'),
+        order: meta['顺序'] !== undefined && meta['顺序'] !== '' && Number.isFinite(order) ? order : Number.MAX_SAFE_INTEGER,
+        mtime: file.stat?.mtime || 0});
+      originals.set(file.path, text);
+    }
+    let rows = dataRows(notes);
+    // Reuse the saved visual layout when its note properties still match the vault.
+    const config = total && /```data-mix\r?\n([^\r\n]+)\r?\n```/.exec(total);
+    if (config) {
+      try {
+        const layout = JSON.parse(config[1]).layout, noteMap = new Map(rows.filter(row => row.kind === 'note').map(row => [row.id, row]));
+        const savedNotes = layout?.filter(row => row.kind !== 'category');
+        if (savedNotes?.length === noteMap.size && new Set(savedNotes.map(row => row.id)).size === noteMap.size && savedNotes.every(row => {
+          const note = noteMap.get(row.id);
+          return note && note.category === row.category && note.order === row.order;
+        })) rows = layout.map(row => row.kind === 'category' ? {...row} : noteMap.get(row.id));
+      } catch (_) { /* Current note properties remain authoritative if the layout is invalid. */ }
+    }
+    let last = 0;
+    for (const row of rows) if (row.kind === 'note') {
+      if (row.order === Number.MAX_SAFE_INTEGER) row.order = Math.floor(last) + 1;
+      last = Math.max(last, row.order);
+    }
+    return {folder, path, total, originals, rows};
+  }
+  function unsaved(app, next) {
+    const modal = new Modal(app);
+    modal.onOpen = () => {
+      element(modal.contentEl, 'h3', '有未保存的修改');
+      element(modal.contentEl, 'p', '请选择保存当前修改、放弃修改，或继续编辑。');
+      action(modal.contentEl, '保存后继续', () => { modal.close(); return next('save'); });
+      action(modal.contentEl, '放弃修改', () => { modal.close(); return next('discard'); });
+      action(modal.contentEl, '继续编辑', () => modal.close());
+    };
+    modal.open();
+  }
+  function placeInCategory(rows, note, value) {
+    const parts = categoryParts(value), groups = new Map(), stack = [];
+    rows.splice(rows.indexOf(note), 1);
+    for (const row of rows) {
+      while (stack.length && stack.at(-1).level >= row.level) stack.pop();
+      if (row.kind === 'category') {
+        stack.push(row);
+        groups.set(stack.map(item => item.title).join('/'), row);
+      }
+    }
+    let parent = null;
+    for (let i = 0; i < parts.length; i++) {
+      const key = parts.slice(0, i + 1).join('/');
+      let group = groups.get(key);
+      if (!group) {
+        group = {id: 'category:new:' + Date.now() + ':' + i + ':' + rows.length, kind: 'category', title: parts[i], level: i + 1};
+        const at = parent ? subtreeEnd(rows, rows.indexOf(parent)) : rows.length;
+        rows.splice(at, 0, group);
+        groups.set(key, group);
+      }
+      parent = group;
+    }
+    note.level = parts.length + 1;
+    note.category = parts.join('/');
+    rows.splice(parent ? subtreeEnd(rows, rows.indexOf(parent)) : 0, 0, note);
+    assignCategories(rows);
+  }
+  class MixModal extends Modal {
+    constructor(plugin, kind, target) {
+      super(plugin.app);
+      this.plugin = plugin;
+      this.kind = kind;
+      this.target = target;
+      this.selected = new Set();
+      this.folded = new Set();
+      this.sort = 'tree';
+      this.baseline = '';
+      this.loading = true;
+    }
+    get rows() { return this.model?.rows || []; }
+    dirty() { return this.model && JSON.stringify(this.rows) !== this.baseline; }
+    async onOpen() {
+      this.modalEl.addClass('vr-note-mix-modal');
+      await this.load();
+    }
+    async load() {
+      this.loading = true;
+      this.contentEl.empty();
+      element(this.contentEl, 'p', '正在读取笔记…');
+      try {
+        if (this.kind === 'data') this.model = await loadData(this.plugin, this.target);
+        else {
+          const file = this.app.vault.getAbstractFileByPath(this.target);
+          if (!file || file.extension !== 'md') throw Error('请先选择一篇 Markdown 笔记');
+          assertVaultContentDestination(this.app.vault, file.path);
+          const original = await this.app.vault.read(file);
+          this.model = {...outline(original), original, path: file.path};
+        }
+        if (this.closed) return;
+        this.baseline = JSON.stringify(this.rows);
+        this.selected.clear(); this.folded.clear(); this.anchor = null;
+        this.error = '';
+      } catch (error) { this.error = String(error.message || error); }
+      finally { this.loading = false; if (!this.closed) this.render(); }
+    }
+    close() {
+      if (this.saving || this.loading) return;
+      if (this.dirty() && !this.allowClose) {
+        unsaved(this.app, async choice => {
+          if (choice === 'save') await this.save();
+          this.allowClose = true;
+          super.close();
+        });
+        return;
+      }
+      super.close();
+    }
+    refresh() {
+      const reload = () => this.load();
+      if (this.dirty()) unsaved(this.app, async choice => { if (choice === 'save') await this.save(); await reload(); });
+      else return reload();
+    }
+    changed() {
+      if (this.kind === 'data') assignCategories(this.rows);
+      if (this.status) this.status.textContent = this.dirty() ? '有未保存的修改' : '已保存';
+    }
+    visibleRows() {
+      const visible = [], hidden = [];
+      for (const row of this.rows) {
+        while (hidden.length && hidden.at(-1) >= row.level) hidden.pop();
+        if (!hidden.length) visible.push(row);
+        if (this.folded.has(row.id)) hidden.push(row.level);
+      }
+      if (this.sort === 'name') visible.sort((a, b) => a.title.localeCompare(b.title));
+      if (this.sort === 'time') visible.sort((a, b) => (b.mtime || 0) - (a.mtime || 0) || a.title.localeCompare(b.title));
+      return visible;
+    }
+    move(direction) {
+      moveRows(this.rows, this.selected, direction);
+      if (this.kind === 'data' && ['up', 'down'].includes(direction)) renumber(this.rows);
+      this.sort = 'tree'; this.changed(); this.renderList();
+    }
+    drop(target) {
+      if (dropRows(this.rows, this.selected, target)) {
+        if (this.kind === 'data') renumber(this.rows);
+        this.sort = 'tree'; this.changed(); this.renderList();
+      }
+    }
+    addCategory() {
+      const input = this.categoryName;
+      const parts = categoryParts(input.value);
+      if (!parts.length) throw Error('请输入分类标题');
+      const selected = this.rows.find(row => this.selected.has(row.id));
+      const at = selected ? this.rows.indexOf(selected) : this.rows.length;
+      let index = at;
+      for (let level = 1; level <= parts.length; level++) {
+        this.rows.splice(index++, 0, {id: 'category:new:' + Date.now() + ':' + level,
+          kind: 'category', title: parts[level - 1], level});
+      }
+      input.value = '';
+      this.changed(); this.renderList();
+    }
+    field(parent, label, value, update, type = 'text') {
+      const line = element(parent, 'label', undefined, 'vr-note-mix-field');
+      element(line, 'span', label);
+      const input = element(line, 'input'); input.type = type; input.value = String(value ?? '');
+      input.setAttribute('aria-label', label);
+      if (type === 'number') input.step = 'any';
+      input.addEventListener('change', () => {
+        try { update(input.value); input.removeAttribute('aria-invalid'); this.changed(); }
+        catch (error) { input.setAttribute('aria-invalid', 'true'); notify(error); input.value = String(value ?? ''); }
+      });
+      return input;
+    }
+    render() {
+      const c = this.contentEl; c.empty(); c.addClass('vr-note-mix');
+      element(c, 'h2', this.kind === 'data' ? 'Data Mix · 创建总目录分类与排序（文件夹）' : 'Table Mix · 笔记目录与大纲');
+      element(c, 'p', this.kind === 'data' ? '文件夹 · ' + (this.target || '知识库根目录') + '　保存到 · ' + catalogPath(this.target) : '当前笔记 · ' + this.target, 'vr-note-mix-path');
+      const bar = element(c, 'div', undefined, 'vr-note-mix-toolbar');
+      this.saveButton = action(bar, '保存', () => this.save());
+      action(bar, '取消', () => this.close());
+      action(bar, '刷新', () => this.refresh());
+      this.status = element(c, 'p', this.error || (this.dirty() ? '有未保存的修改' : '修改后请点保存'), 'vr-note-mix-status');
+      this.saveButton.disabled = !!this.error;
+      if (this.error) return;
+      element(c, 'p', this.kind === 'data'
+        ? '分类用 / 分隔层级。顺序支持小数；上下移动和拖动后按 1 递增重新编号。总目录包含笔记标题和链接。'
+        : '请在需要作为标题和子标题的内容前加 # 和 ##，井号后加空格。移动标题会连同其正文和子标题一起移动。保存后在顶部生成可点击目录。', 'vr-note-mix-help');
+      const tools = element(c, 'div', undefined, 'vr-note-mix-toolbar');
+      action(tools, '全选', () => { for (const row of this.visibleRows()) this.selected.add(row.id); this.renderList(); });
+      action(tools, '反选', () => { for (const row of this.visibleRows()) this.selected.has(row.id) ? this.selected.delete(row.id) : this.selected.add(row.id); this.renderList(); });
+      for (const [text, direction] of [['↑ 上移', 'up'], ['↓ 下移', 'down'], ['← 左移', 'left'], ['→ 右移', 'right']]) action(tools, text, () => this.move(direction));
+      const sorting = element(tools, 'select'); sorting.setAttribute('aria-label', '显示排序');
+      for (const [value, label] of [['tree', '目录顺序'], ['name', '文件名排序'], ['time', '时间排序']]) {
+        const option = element(sorting, 'option', label); option.value = value;
+      }
+      sorting.value = this.sort;
+      sorting.addEventListener('change', () => { this.sort = sorting.value; this.anchor = null; this.renderList(); });
+      if (this.kind === 'data') {
+        const batch = element(c, 'div', undefined, 'vr-note-mix-toolbar');
+        const category = element(batch, 'input');
+        category.placeholder = '批量分类，如 学习/语文';
+        category.setAttribute('aria-label', '批量分类');
+        action(batch, '应用到勾选笔记', () => {
+          const value = categoryParts(category.value).join('/');
+          const notes = this.rows.filter(row => row.kind === 'note' && this.selected.has(row.id));
+          for (const note of notes) placeInCategory(this.rows, note, value);
+          this.changed(); this.renderList();
+        });
+        const first = element(batch, 'input'); first.type = 'number'; first.step = 'any'; first.value = '1';
+        first.setAttribute('aria-label', '批量排序起始值');
+        action(batch, '勾选项从此值依次加 1', () => {
+          let order = validOrder(first.value);
+          for (const row of this.rows) if (row.kind === 'note' && this.selected.has(row.id)) row.order = order++;
+          this.changed(); this.renderList();
+        });
+        const add = element(c, 'div', undefined, 'vr-note-mix-toolbar');
+        this.categoryName = element(add, 'input'); this.categoryName.placeholder = '分类标题，如 学习/语文';
+        this.categoryName.setAttribute('aria-label', '新分类标题');
+        action(add, '添加分类标题', () => this.addCategory());
+        action(add, '按属性顺序排列', () => {
+          assignCategories(this.rows);
+          const groups = new Map();
+          for (const row of this.rows) if (row.kind === 'note') {
+            const slots = groups.get(row.category) || []; slots.push(row); groups.set(row.category, slots);
+          }
+          for (const list of groups.values()) list.sort((a, b) => a.order - b.order || a.path.localeCompare(b.path));
+          this.model.rows = this.rows.map(row => row.kind === 'note' ? groups.get(row.category).shift() : row);
+          this.changed(); this.renderList();
+        });
+      }
+      this.list = element(c, 'div', undefined, 'vr-note-mix-list');
+      this.renderList();
+    }
+    renderList() {
+      if (!this.list) return;
+      this.list.empty();
+      const visible = this.visibleRows();
+      element(this.list, 'p', '共 ' + this.rows.length + ' 项 · 已勾选 ' + this.selected.size + ' 项', 'vr-note-mix-status');
+      if (!visible.length) element(this.list, 'p', this.kind === 'data' ? '此文件夹没有可分类的 Markdown 笔记。' : '尚未找到标题。请在笔记中添加 # 一级标题、## 二级标题，再点击刷新。');
+      for (const row of visible) {
+        const card = element(this.list, 'section', undefined, 'vr-note-mix-row');
+        card.setAttribute('data-note-mix-id', row.id);
+        card.style?.setProperty('--note-mix-level', String(row.level - 1));
+        const top = element(card, 'div', undefined, 'vr-note-mix-row-head');
+        const hasChildren = this.rows.indexOf(row) + 1 < subtreeEnd(this.rows, this.rows.indexOf(row));
+        if (hasChildren) action(top, this.folded.has(row.id) ? '▸' : '▾', () => {
+          this.folded.has(row.id) ? this.folded.delete(row.id) : this.folded.add(row.id); this.renderList();
+        }).setAttribute('aria-label', '展开或收起子项');
+        const pick = action(top, (this.selected.has(row.id) ? '✓ ' : '') + row.title, () => {});
+        pick.className = 'vr-note-mix-pick' + (this.selected.has(row.id) ? ' is-selected' : '');
+        pick.setAttribute('aria-pressed', String(this.selected.has(row.id)));
+        pick.addEventListener('click', event => {
+          const checked = !this.selected.has(row.id), from = visible.findIndex(item => item.id === this.anchor), to = visible.indexOf(row);
+          const range = event.shiftKey && from >= 0 ? visible.slice(Math.min(from, to), Math.max(from, to) + 1) : [row];
+          for (const item of range) checked ? this.selected.add(item.id) : this.selected.delete(item.id);
+          this.anchor = row.id; this.renderList();
+        });
+        const drag = element(top, 'button', '拖动', 'vr-note-mix-drag'); drag.type = 'button';
+        drag.setAttribute('aria-label', '拖动 ' + row.title);
+        drag.addEventListener('pointerdown', event => {
+          if (event.button !== undefined && event.button !== 0) return;
+          event.preventDefault();
+          if (!this.selected.has(row.id)) { this.selected.clear(); this.selected.add(row.id); }
+          drag.setPointerCapture?.(event.pointerId);
+          this.dragging = row.id;
+        });
+        drag.addEventListener('pointerup', event => {
+          if (!this.dragging) return;
+          this.dragging = null;
+          const target = document.elementFromPoint?.(event.clientX, event.clientY)?.closest('[data-note-mix-id]');
+          if (target) this.drop(target.getAttribute('data-note-mix-id'));
+          else this.renderList();
+        });
+        drag.addEventListener('pointercancel', () => { this.dragging = null; });
+        const detail = element(card, 'details', undefined, 'vr-note-mix-detail');
+        element(detail, 'summary', '详细内容与编辑');
+        if (row.kind === 'note') {
+          element(detail, 'p', row.path, 'vr-note-mix-path');
+          element(detail, 'p', '修改时间 · ' + new Date(row.mtime).toLocaleString());
+          this.field(detail, '分类', row.category, value => { placeInCategory(this.rows, row, value); this.renderList(); });
+          this.field(detail, '顺序', row.order, value => { row.order = validOrder(value); }, 'number');
+          action(detail, '打开笔记', () => this.app.workspace.getLeaf(false).openFile(this.app.vault.getAbstractFileByPath(row.path)));
+        } else {
+          this.field(detail, row.kind === 'heading' ? '标题正文' : '分类标题', row.title, value => {
+            if (!value.trim() || /[\r\n]/.test(value)) throw Error('请输入单行标题');
+            row.title = value.trim(); this.changed(); this.renderList();
+          });
+          element(detail, 'p', '标题级别 · ' + row.level);
+          if (row.kind === 'heading') {
+            const body = element(detail, 'textarea'); body.value = row.body;
+            body.setAttribute('aria-label', '所属正文');
+            body.addEventListener('input', () => { row.body = body.value; this.changed(); });
+          }
+        }
+        const moves = element(detail, 'div', undefined, 'vr-note-mix-toolbar');
+        for (const [label, direction] of [['↑', 'up'], ['↓', 'down'], ['←', 'left'], ['→', 'right']]) {
+          action(moves, label, () => { this.selected.clear(); this.selected.add(row.id); this.move(direction); }).setAttribute('aria-label', label + ' ' + row.title);
+        }
+      }
+    }
+    async save() {
+      if (this.saving || this.loading || this.error) return;
+      this.saving = true;
+      this.contentEl.setAttribute('inert', '');
+      this.status.textContent = '正在保存并核对笔记…';
+      try {
+        let changes;
+        if (this.kind === 'data') {
+          assignCategories(this.rows);
+          changes = this.rows.filter(row => row.kind === 'note').map(row => {
+            const before = this.model.originals.get(row.path);
+            return {path: row.path, before, after: setProperties(before, row.category, validOrder(row.order))};
+          });
+          const total = catalogText(this.rows, this.target, this.model.total || '');
+          changes.push({path: this.model.path, before: this.model.total, after: total});
+        } else changes = [{path: this.model.path, before: this.model.original, after: outlineText(this.model)}];
+        await commit(this.app.vault, changes);
+        this.baseline = JSON.stringify(this.rows);
+        const file = this.app.vault.getAbstractFileByPath(this.model.path);
+        await this.load();
+        if (this.error) throw Error('内容已写入，但重新读取失败，请刷新核对 · ' + this.error);
+        if (file && this.app.workspace?.getLeaf) await this.app.workspace.getLeaf(false).openFile(file);
+        this.status.textContent = '已保存 · ' + this.model.path;
+        new Notice(this.kind === 'data' ? '总目录、分类和顺序已保存' : '目录已插入笔记顶部。标题请使用 # 和 ##，井号后加空格。', 7000);
+      } catch (error) {
+        this.status.textContent = '保存未完成 · ' + String(error.message || error);
+        this.recovery = error.noteMixRecovery;
+        if (this.recovery?.length) {
+          const recovery = element(this.contentEl, 'section');
+          element(recovery, 'p', '部分文件在保存期间又有变化，无法自动恢复。请复制下方保存前的原文留存，再核对当前笔记。');
+          for (const change of this.recovery) {
+            element(recovery, 'p', change.path);
+            const text = element(recovery, 'textarea');
+            text.value = change.before || ''; text.readOnly = true;
+            text.setAttribute('aria-label', change.path + ' 保存前原文');
+          }
+        }
+        throw error;
+      } finally {
+        this.saving = false;
+        this.contentEl.removeAttribute('inert');
+      }
+    }
+  }
+  function openData(plugin, folder) {
+    const path = safeFolder(folder);
+    assertVaultContentDestination(plugin.app.vault, catalogPath(path));
+    const entry = plugin.app.vault.getAbstractFileByPath(path);
+    if (path && (!entry || !Array.isArray(entry.children))) throw Error('请选择知识库中的文件夹');
+    const modal = new MixModal(plugin, 'data', path); modal.open(); return modal;
+  }
+  function openTable(plugin, file = plugin.app.workspace?.getActiveFile?.()) {
+    if (!file || file.extension !== 'md') { new Notice('请先选择并打开一篇 Markdown 笔记', 6000); return; }
+    assertVaultContentDestination(plugin.app.vault, file.path);
+    const modal = new MixModal(plugin, 'table', file.path); modal.open(); return modal;
+  }
+  async function renderTable(plugin, parent, sourcePath) {
+    const file = plugin.app.vault.getAbstractFileByPath(sourcePath);
+    if (!file || file.extension !== 'md') return;
+    const text = await plugin.app.vault.read(file), model = outline(text);
+    element(parent, 'strong', 'Table Mix');
+    action(parent, '编辑目录与大纲', () => openTable(plugin, file));
+    const nav = element(parent, 'nav', undefined, 'vr-note-mix-toc'); nav.setAttribute('aria-label', '笔记目录');
+    for (const row of model.rows) {
+      const link = element(nav, 'a', row.title, 'internal-link');
+      const destination = sourcePath + '#' + row.title;
+      link.setAttribute('href', destination);
+      link.setAttribute('data-href', destination);
+      link.style?.setProperty('--note-mix-level', String(row.level - 1));
+      link.addEventListener('click', event => { event.preventDefault(); void plugin.app.workspace.openLinkText(destination, sourcePath, event.ctrlKey || event.metaKey); });
+    }
+    if (!model.rows.length) element(nav, 'p', '请在正文添加 # 标题或 ## 子标题');
+  }
+  function install(plugin) {
+    plugin.addCommand({id: 'data-mix', name: 'Data Mix：创建总目录分类与排序（文件夹）', callback: () => {
+      const file = plugin.app.workspace?.getActiveFile?.();
+      if (!file) { new Notice('请先选择文件夹中的一篇笔记，或在文件夹菜单打开 Data Mix', 7000); return; }
+      openData(plugin, file.parent?.path || '');
+    }});
+    plugin.addCommand({id: 'table-mix', name: 'Table Mix：笔记目录与大纲', callback: () => openTable(plugin)});
+    if (plugin.app.workspace?.on) plugin.registerEvent(plugin.app.workspace.on('file-menu', (menu, file) => {
+      if (!Array.isArray(file?.children)) return;
+      menu.addItem(item => {
+        item.setTitle('创建总目录分类与排序（文件夹）').setIcon('list-tree').onClick(() => openData(plugin, file.path));
+        // Obsidian groups duplicate and other folder actions in this menu section.
+        item.setSection?.('action');
+      });
+    }));
+    if (plugin.registerMarkdownCodeBlockProcessor) {
+      plugin.registerMarkdownCodeBlockProcessor('table-mix', async (_source, parent, context) => {
+        let revision = 0, disposed = false;
+        const redraw = async () => {
+          const current = ++revision, next = parent.ownerDocument?.createElement('div') || parent.createEl('div');
+          try { await renderTable(plugin, next, context.sourcePath); }
+          catch (error) { element(next, 'p', String(error.message || error)); }
+          if (disposed || current !== revision) return;
+          parent.empty(); parent.appendChild(next);
+        };
+        if (OBS.MarkdownRenderChild && context.addChild) {
+          class LiveTable extends OBS.MarkdownRenderChild {
+            onload() {
+              let timer;
+              this.registerEvent(plugin.app.vault.on('modify', file => {
+                if (file.path !== context.sourcePath) return;
+                clearTimeout(timer);
+                timer = setTimeout(() => void redraw(), 180);
+              }));
+              this.register(() => { disposed = true; revision++; clearTimeout(timer); });
+            }
+          }
+          context.addChild(new LiveTable(parent));
+        }
+        await redraw();
+      });
+      plugin.registerMarkdownCodeBlockProcessor('data-mix', (source, parent, context) => {
+        try {
+          const config = JSON.parse(source), folder = safeFolder(config.folder);
+          action(parent, 'Data Mix · 编辑分类与顺序', () => openData(plugin, folder));
+        } catch (error) { element(parent, 'p', 'Data Mix 配置无效 · ' + String(error.message || error)); }
+      });
+    }
+    if (OBS.PluginSettingTab && plugin.addSettingTab) {
+      class MixSettings extends OBS.PluginSettingTab {
+        display() {
+          this.containerEl.empty();
+          element(this.containerEl, 'h2', '一般设置');
+          action(this.containerEl, 'Table Mix · 当前笔记目录与大纲', () => openTable(plugin));
+          element(this.containerEl, 'p', 'Data Mix 位于文件夹菜单的「创建总目录分类与排序（文件夹）」。');
+        }
+      }
+      plugin.addSettingTab(new MixSettings(plugin.app, plugin));
+    }
+  }
+  const onload = VaultRelayV4.prototype.onload;
+  VaultRelayV4.prototype.onload = async function(...args) {
+    const result = await onload.apply(this, args);
+    install(this);
+    return result;
+  };
+  const render = Panel.prototype.render;
+  Panel.prototype.render = function(...args) {
+    const result = render.apply(this, args);
+    if (!this.contentEl.querySelector('.vr-note-mix-console')) {
+      const root = this.contentEl.createEl('section', {cls: 'vr-note-mix-console'});
+      element(root, 'h3', '一般设置');
+      action(root, 'Table Mix · 当前笔记目录与大纲', () => openTable(this.plugin));
+      const settings = Array.from(this.contentEl.querySelectorAll('details')).find(detail => detail.querySelector('summary')?.textContent === '设置与连接检查');
+      settings?.after(root);
+    }
+    return result;
+  };
+  return {frontmatter, setProperties, categoryParts, validOrder, dataRows, assignCategories, moveRows, dropRows,
+    catalogText, outline, outlineText, commit, loadData, openData, openTable, renderTable, install, MixModal, placeInCategory};
+})();
+module.exports.__testing.noteMix = VRNoteMix;

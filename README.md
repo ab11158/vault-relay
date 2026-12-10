@@ -4,9 +4,11 @@ Sync notes and attachments between Obsidian vaults on Windows, Android, iPhone, 
 
 Vault Relay is free to use. You can transfer ZIPs through the Baidu Netdisk website or app, or move them yourself. There is no Vault Relay account, relay server, Baidu API key, or paid Baidu membership requirement.
 
+Data Mix creates a folder catalog and edits note classification and numeric order, including decimals. Table Mix adds a clickable note table of contents and edits heading levels, positions, and section text. Both use the same Vault API implementation across Windows, Android, iPhone, and iPad.
+
 ## Installation
 
-Once Vault Relay is listed in Obsidian Community Plugins, you can install it there. For manual installation, extract `main.js`, `manifest.json`, and `styles.css` from the [9.19.1 release](https://github.com/ab11158/vault-relay/releases/tag/9.19.1) into the vault's plugins folder under `vault-relay-mix`. Requires Obsidian 1.5.0 or later. If you are upgrading from the original `vault-relay-v4` ID, [migrate your existing settings before enabling Vault Relay Mix](USER-GUIDE.md#从旧插件-id-迁移).
+Once Vault Relay is listed in Obsidian Community Plugins, you can install it there. For manual installation, extract `main.js`, `manifest.json`, and `styles.css` from the [9.20.0 release](https://github.com/ab11158/vault-relay/releases/tag/9.20.0) into the vault's plugins folder under `vault-relay-mix`. Requires Obsidian 1.5.0 or later. If you are upgrading from the original `vault-relay-v4` ID, [migrate your existing settings before enabling Vault Relay Mix](USER-GUIDE.md#从旧插件-id-迁移).
 
 ## Network and file access
 

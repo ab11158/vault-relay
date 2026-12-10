@@ -48,7 +48,7 @@ function load(desktop,ios=false,options={}){
  }
  if(options.browser){
    const {runInNewContext}=require('node:vm');
-   const obsidian={Platform,Plugin,Modal,Setting,Notice:class{constructor(text){options.notices?.push(text);}}};
+   const obsidian={Platform,Plugin,Modal,Setting,Notice:class{constructor(text){options.notices?.push(text);}},...options.obsidian};
    const externalRequire=name=>{
      if(name==='obsidian')return obsidian;
      options.modules?.push(name);
@@ -62,7 +62,7 @@ function load(desktop,ios=false,options={}){
    const m={exports:{}};wrap(externalRequire,m,m.exports);return m.exports;
  }
  const old=Module._load;let P;
- try{Module._load=function(n,...a){if(n==='obsidian')return {Platform,Plugin,Modal,Setting,Notice:class{}};return old.call(this,n,...a);};const m=new Module(source,module);m.filename=source;m.paths=Module._nodeModulePaths(root);m._compile(fs.readFileSync(source,'utf8'),source);P=m.exports;}finally{Module._load=old;}
+ try{Module._load=function(n,...a){if(n==='obsidian')return {Platform,Plugin,Modal,Setting,Notice:class{},...options.obsidian};return old.call(this,n,...a);};const m=new Module(source,module);m.filename=source;m.paths=Module._nodeModulePaths(root);m._compile(fs.readFileSync(source,'utf8'),source);P=m.exports;}finally{Module._load=old;}
  return P;
 }
 const Windows=load(true),Mobile=load(false),IOS=load(false,true),group='vg-'+'a'.repeat(24),A='vr-'+'a'.repeat(32),B='vr-'+'b'.repeat(32);
