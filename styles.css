@@ -1164,6 +1164,13 @@
 .vr-note-mix-row-head { flex-wrap:wrap; }
 .vr-note-mix-inline-host .vr-note-mix-row { scroll-margin-block:12px; }
 .vr-note-mix-inline-host .vr-note-mix-list .is-drop-target { outline:2px solid var(--interactive-accent); }
+.vr-note-mix-row.is-drop-before, .vr-note-mix-row.is-drop-after { position:relative; }
+.vr-note-mix-row.is-drop-before::before, .vr-note-mix-row.is-drop-after::after { content:""; position:absolute; inset-inline:0; top:-6px; height:3px; border-radius:3px; background:var(--interactive-accent); pointer-events:none; }
+.vr-note-mix-row.is-drop-after::after { top:auto; bottom:-6px; }
+.vr-note-mix-row.is-drop-inside { outline:2px dashed var(--interactive-accent); background:var(--background-secondary); }
+.vr-note-mix-row.is-selected > .vr-note-mix-row-head > .vr-note-mix-title { cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; }
+.vr-note-mix-list.is-dragging, .vr-note-mix-list.is-dragging * { cursor:grabbing; user-select:none; -webkit-user-select:none; }
+.vr-note-mix-row-properties { margin:8px 0 0 28px; color:var(--text-muted); overflow-wrap:anywhere; }
 @media (max-width:700px) {
   .vr-note-mix-table-layout { grid-template-columns:minmax(0,1fr); }
   .vr-note-mix-data-inline { float:none; width:100%; margin:0 0 1em; }
@@ -1201,3 +1208,31 @@
   .vr-note-mix-modal .vr-note-mix-toolbar button { min-height:42px; }
   .vr-note-mix-data-link-row { min-height:42px; }
 }
+
+/* Data Mix: compact rows, with editing next to the title. Table Mix keeps its layout. */
+.vr-note-mix-compact .vr-note-mix-row { border:0; border-radius:0; margin-block:0; padding:0; outline:none; }
+.vr-note-mix-compact .vr-note-mix-row-head { position:relative; gap:4px 7px; min-height:36px; padding:2px 4px; }
+.vr-note-mix-compact [data-note-mix-kind="category"] > .vr-note-mix-row-head { background:var(--background-secondary); border-radius:4px; }
+.vr-note-mix-compact .vr-note-mix-pick { flex:0 0 16px; width:16px; min-width:16px; height:16px; min-height:16px; padding:0; border:1px solid var(--text-muted); border-radius:3px; box-shadow:none; font-size:12px; }
+.vr-note-mix-compact .vr-note-mix-title-group { display:inline-flex; flex-wrap:wrap; align-items:center; gap:0 6px; min-width:0; max-width:100%; }
+.vr-note-mix-compact .vr-note-mix-title { flex:0 1 auto; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; }
+.vr-note-mix-compact [data-note-mix-kind="category"] .vr-note-mix-title { font-weight:650; }
+.vr-note-mix-compact .vr-note-mix-detail-toggle { min-height:28px; padding:2px 3px; border:0; box-shadow:none; background:transparent; color:var(--text-muted); font-size:var(--font-ui-smaller, 12px); }
+.vr-note-mix-compact .vr-note-mix-category-actions { display:flex; flex-wrap:wrap; gap:4px; }
+.vr-note-mix-compact .vr-note-mix-category-actions button { height:auto; min-height:28px; padding:2px 6px; }
+.vr-note-mix-compact .vr-note-mix-drag { margin-inline-start:auto; min-height:30px; min-width:28px; padding:2px 4px; box-shadow:none; background:transparent; }
+.vr-note-mix-compact .vr-note-mix-detail { margin-block:3px 6px; }
+.vr-note-mix-compact .vr-note-mix-detail[hidden],.vr-note-mix-compact .vr-note-mix-drag[hidden] { display:none; }
+.vr-note-mix-compact .vr-note-mix-row-properties { margin-block:0 4px; }
+.vr-note-mix-compact .vr-note-mix-row.is-drop-target { outline:none; background:transparent; }
+.vr-note-mix-compact .vr-note-mix-row.is-drop-before::before,.vr-note-mix-compact .vr-note-mix-row.is-drop-after::after { content:none; }
+.vr-note-mix-compact .is-drop-target > .vr-note-mix-row-head::after { content:""; pointer-events:none; position:absolute; z-index:2; bottom:-1px; inset-inline:0; height:3px; border-radius:3px; background:var(--interactive-accent); }
+.vr-note-mix-compact .is-drop-before > .vr-note-mix-row-head::after { top:-1px; bottom:auto; }
+.vr-note-mix-compact .is-drop-inside > .vr-note-mix-row-head::after { inset-inline-start:18px; }
+@media (pointer:coarse) {
+  .vr-note-mix-compact .vr-note-mix-row-head { min-height:44px; }
+  .vr-note-mix-compact .vr-note-mix-category-actions button,.vr-note-mix-compact .vr-note-mix-detail-toggle,.vr-note-mix-compact .vr-note-mix-drag { min-height:40px; }
+}
+
+/* In Live Preview, leave room for Obsidian's own code-block edit icon. */
+.cm-embed-block .vr-note-mix-data-catalog > .vr-note-mix-toc-header { padding-inline-end:38px; }

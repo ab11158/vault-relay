@@ -19447,15 +19447,62 @@ const VRNoteMix = (() => {
     }
     return rows;
   }
-  function dropRows(rows, selected, targetId) {
+  function rowCategoryPath(rows, index) {
+    const stack = [];
+    for (let cursor = 0; cursor <= index && cursor < rows.length; cursor++) {
+      const row = rows[cursor];
+      while (stack.length && stack.at(-1).level >= row.level) stack.pop();
+      if (row.kind === 'category') stack.push(row);
+    }
+    return stack.filter(row => !row.uncategorized).map(row => row.title).join('/');
+  }
+  function canDropDataRows(rows, roots, target, placement) {
+    if (roots.some(root => root.row.uncategorized)) return false;
+    if (target.uncategorized && placement === 'inside' && roots.some(root => root.row.kind === 'category')) return false;
+    const level = target.level + (target.kind === 'category' && placement === 'inside' ? 1 : 0);
+    return roots.every(root => rows.slice(root.start, root.end).every(row => row.level + level - root.row.level <= (row.kind === 'note' ? 7 : 6)));
+  }
+  function dropRows(rows, selected, target, requestedPlacement = 'before', dataMode = false) {
     const roots = selectedRoots(rows, selected);
+    const targetId = typeof target === 'string' ? target : target?.id;
+    const placement = typeof target === 'object' ? (target.placement || requestedPlacement) : requestedPlacement;
     const moving = new Set(roots.flatMap(root => rows.slice(root.start, root.end)));
-    const target = rows.find(row => row.id === targetId);
-    if (!target || moving.has(target)) return false;
+    const targetIndexBefore = rows.findIndex(row => row.id === targetId);
+    const targetBefore = targetIndexBefore >= 0 ? rows[targetIndexBefore] : null;
+    if (!roots.length || !targetBefore || moving.has(targetBefore)) return false;
+    const destinationCategory = rowCategoryPath(rows, targetIndexBefore);
+    const movingCategories = roots.some(root => root.row.kind === 'category');
     const block = rows.filter(row => moving.has(row));
     const remaining = rows.filter(row => !moving.has(row));
-    remaining.splice(remaining.indexOf(target), 0, ...block);
+    const targetIndex = remaining.findIndex(row => row.id === targetId);
+    if (targetIndex < 0) return false;
+    let insertAt;
+    if (targetBefore.kind === 'category' && placement === 'inside') {
+      insertAt = dataMode ? targetIndex + 1 : subtreeEnd(remaining, targetIndex);
+    } else {
+      insertAt = placement === 'after' && dataMode && targetBefore.kind === 'category'
+        ? subtreeEnd(remaining, targetIndex) : targetIndex + (placement === 'after' ? 1 : 0);
+    }
+    if (dataMode) {
+      if (!canDropDataRows(rows, roots, targetBefore, placement)) return false;
+      const destinationLevel = targetBefore.kind === 'category' && placement === 'inside'
+        ? targetBefore.level + 1 : targetBefore.level;
+      // A category and its descendants move together at the destination's depth.
+      for (const root of roots) {
+        const delta = destinationLevel - root.row.level;
+        for (const row of rows.slice(root.start, root.end)) row.level += delta;
+      }
+    } else if (!movingCategories) {
+      const destinationLevel = targetBefore.kind === 'category' ? targetBefore.level + 1 : targetBefore.level;
+      for (const row of block) {
+        if (row.kind !== 'note') continue;
+        row.category = destinationCategory;
+        row.level = destinationLevel;
+      }
+    }
+    remaining.splice(insertAt, 0, ...block);
     rows.splice(0, rows.length, ...remaining);
+    assignCategories(rows);
     return true;
   }
   function renumber(rows) {
@@ -19463,9 +19510,29 @@ const VRNoteMix = (() => {
     for (const row of rows) if (row.kind === 'note') row.order = ++order;
     assignCategories(rows);
   }
+  function normalizeDataRows(rows) {
+    // Keep the uncategorized section last, including after category edits and drags.
+    for (const row of rows) if (row.id === 'category:__uncategorized__') row.uncategorized = true;
+    let unclassified = rows.find(row => row.kind === 'category' && row.uncategorized);
+    if (!unclassified) unclassified = {id:'category:__uncategorized__',kind:'category',title:'未分类',level:1,uncategorized:true};
+    const grouped = [], loose = [];
+    const parents = [];
+    for (const row of rows) {
+      while (parents.length && parents.at(-1).level >= row.level) parents.pop();
+      if (row.kind === 'category') {
+        if (row.uncategorized) { parents.length = 0; continue; }
+        parents.push(row); grouped.push(row);
+      } else if (!parents.length) loose.push(row);
+      else grouped.push(row);
+    }
+    unclassified.level = 1;
+    for (const row of loose) { row.level = 2; row.category = ''; }
+    rows.splice(0, rows.length, ...grouped, unclassified, ...loose);
+    assignCategories(rows);
+  }
   function catalogText(rows, folder, old) {
     assignCategories(rows);
-    const layout = rows.map(row => row.kind === 'note' ? {id: row.id, category: row.category, order: row.order} : {id: row.id, kind: row.kind, title: row.title, level: row.level});
+    const layout = rows.map(row => row.kind === 'note' ? {id: row.id, category: row.category, order: row.order} : {id: row.id, kind: row.kind, title: row.title, level: row.level, ...(row.uncategorized ? {uncategorized:true} : {})});
     const lines = [START, '# 总目录', '', '此目录由 Data Mix 管理。笔记链接和分类显示在下方列表区域。', '', '```data-mix', JSON.stringify({folder, layout}), '```', '', END];
     const managed = lines.join('\n');
     const start = old.indexOf(START), end = old.indexOf(END);
@@ -19630,6 +19697,7 @@ const VRNoteMix = (() => {
       if (row.order === Number.MAX_SAFE_INTEGER) row.order = Math.floor(last) + 1;
       last = Math.max(last, row.order);
     }
+    normalizeDataRows(rows);
     return {folder, path, total, originals, rows};
   }
   function unsaved(app, next) {
@@ -19668,6 +19736,7 @@ const VRNoteMix = (() => {
     note.level = parts.length + 1;
     note.category = parts.join('/');
     rows.splice(parent ? subtreeEnd(rows, rows.indexOf(parent)) : 0, 0, note);
+    normalizeDataRows(rows);
     assignCategories(rows);
   }
   class MixModal extends Modal {
@@ -19733,7 +19802,7 @@ const VRNoteMix = (() => {
       else return reload();
     }
     changed() {
-      if (this.kind === 'data') assignCategories(this.rows);
+      if (this.kind === 'data') normalizeDataRows(this.rows);
       if (this.status) this.status.textContent = this.dirty() ? '有未保存的修改' : '已保存';
     }
     visibleRows() {
@@ -19749,35 +19818,45 @@ const VRNoteMix = (() => {
     }
     move(direction) {
       moveRows(this.rows, this.selected, direction);
+      if (this.kind === 'data') normalizeDataRows(this.rows);
       if (this.kind === 'data' && ['up', 'down'].includes(direction)) renumber(this.rows);
       this.sort = 'tree'; this.changed(); this.renderList();
     }
     drop(target) {
-      if (dropRows(this.rows, this.selected, target)) {
+      if (dropRows(this.rows, this.selected, target, 'before', this.kind === 'data')) {
+        if (this.kind === 'data') normalizeDataRows(this.rows);
         if (this.kind === 'data') renumber(this.rows);
         this.sort = 'tree'; this.changed(); this.renderList();
       }
     }
-    addCategory() {
-      const input = this.categoryName;
+    addCategory(parent = null, input = this.categoryName) {
       const parts = categoryParts(input.value);
       if (!parts.length) throw Error('请输入分类标题');
+      if (parent && (!this.rows.includes(parent) || parent.uncategorized)) return;
+      const parentLevel = parent?.level || 0;
+      if (parentLevel + parts.length > 6) throw Error('分类最多六级');
       const selected = this.rows.find(row => this.selected.has(row.id));
-      const at = selected ? this.rows.indexOf(selected) : this.rows.length;
-      let index = at;
+      const uncategorized = this.rows.findIndex(row => row.uncategorized);
+      const at = selected && !selected.uncategorized && this.rows.indexOf(selected) < uncategorized
+        ? this.rows.indexOf(selected) : (uncategorized < 0 ? this.rows.length : uncategorized);
+      let index = parent ? subtreeEnd(this.rows, this.rows.indexOf(parent)) : at;
+      const batch = Date.now() + ':' + (this.categorySequence = (this.categorySequence || 0) + 1);
       for (let level = 1; level <= parts.length; level++) {
-        this.rows.splice(index++, 0, {id: 'category:new:' + Date.now() + ':' + level,
-          kind: 'category', title: parts[level - 1], level});
+        this.rows.splice(index++, 0, {id: 'category:new:' + batch + ':' + level,
+          kind: 'category', title: parts[level - 1], level: parentLevel + level});
       }
-      input.value = '';
+      input.value = ''; this.addingChild = null;
+      if (parent) this.folded.delete(parent.id);
       this.changed(); this.renderList();
     }
     deleteCategory(row) {
       if (row.uncategorized) return;
       const start = this.rows.indexOf(row), end = subtreeEnd(this.rows, start);
-      for (const child of this.rows.slice(start + 1, end)) if (child.kind === 'note') child.category = '';
-      this.rows.splice(start, end - start);
-      this.selected.delete(row.id);
+      const removed = this.rows.splice(start, end - start);
+      for (const child of removed) {
+        if (child.kind === 'note') { child.category = ''; child.level = 2; this.rows.push(child); }
+        else this.selected.delete(child.id);
+      }
       this.changed(); this.renderList();
     }
     field(parent, label, value, update, type = 'text') {
@@ -19804,9 +19883,19 @@ const VRNoteMix = (() => {
       this.saveButton.disabled = !!this.error;
       if (this.error) return;
       const tools = element(c, 'div', undefined, 'vr-note-mix-toolbar');
+      if (this.kind === 'data') {
+        const properties = action(tools, this.showProperties ? '隐藏属性' : '显示属性', () => {
+          this.showProperties = !this.showProperties;
+          properties.textContent = this.showProperties ? '隐藏属性' : '显示属性';
+          properties.setAttribute('aria-pressed', String(!!this.showProperties)); this.renderList();
+        });
+        properties.setAttribute('aria-pressed', String(!!this.showProperties));
+      }
       action(tools, '全选', () => { for (const row of this.visibleRows()) this.selected.add(row.id); this.renderList(); });
       action(tools, '反选', () => { for (const row of this.visibleRows()) this.selected.has(row.id) ? this.selected.delete(row.id) : this.selected.add(row.id); this.renderList(); });
-      for (const [text, direction] of [['↑ 上移', 'up'], ['↓ 下移', 'down'], ['← 左移', 'left'], ['→ 右移', 'right']]) action(tools, text, () => this.move(direction));
+      const directions = [['↑ 上移', 'up'], ['↓ 下移', 'down']];
+      if (this.kind !== 'data') directions.push(['← 左移', 'left'], ['→ 右移', 'right']);
+      for (const [text, direction] of directions) action(tools, text, () => this.move(direction));
       const sorting = element(tools, 'select'); sorting.setAttribute('aria-label', '显示排序');
       for (const [value, label] of [['tree', '目录顺序'], ['name', '文件名排序'], ['time', '时间排序']]) {
         const option = element(sorting, 'option', label); option.value = value;
@@ -19818,25 +19907,29 @@ const VRNoteMix = (() => {
         this.categoryName.setAttribute('aria-label', '新分类标题');
         action(tools, '添加分类', () => this.addCategory());
       }
-      this.list = element(c, 'div', undefined, 'vr-note-mix-list');
+      this.list = element(c, 'div', undefined, 'vr-note-mix-list' + (this.kind === 'data' ? ' vr-note-mix-compact' : ''));
       this.renderList();
     }
     renderList() {
       if (!this.list) return;
+      this.cancelDrag?.();
       this.list.empty();
+      const dataMode = this.kind === 'data';
       const visible = this.visibleRows();
       element(this.list, 'p', '共 ' + this.rows.length + ' 项 · 已勾选 ' + this.selected.size + ' 项', 'vr-note-mix-status');
       if (!visible.length) element(this.list, 'p', this.kind === 'data' ? '此文件夹没有可分类的 Markdown 笔记。' : '尚未找到标题。请在笔记中添加 # 一级标题、## 二级标题，再点击刷新。');
       for (const row of visible) {
         const card = element(this.list, 'section', undefined, 'vr-note-mix-row');
         card.setAttribute('data-note-mix-id', row.id);
+        card.setAttribute('data-note-mix-kind', row.kind);
+        if (this.selected.has(row.id)) card.classList?.add('is-selected');
         card.style?.setProperty('--note-mix-level', String(row.level - 1));
         const top = element(card, 'div', undefined, 'vr-note-mix-row-head');
         const hasChildren = this.rows.indexOf(row) + 1 < subtreeEnd(this.rows, this.rows.indexOf(row));
         if (hasChildren) action(top, this.folded.has(row.id) ? '▸' : '▾', () => {
           this.folded.has(row.id) ? this.folded.delete(row.id) : this.folded.add(row.id); this.renderList();
         }).setAttribute('aria-label', '展开或收起子项');
-        const pick = action(top, this.selected.has(row.id) ? '✓' : '○', () => {});
+        const pick = action(top, this.selected.has(row.id) ? '✓' : dataMode ? '' : '○', () => {});
         pick.className = 'vr-note-mix-pick' + (this.selected.has(row.id) ? ' is-selected' : '');
         pick.setAttribute('aria-label', (this.selected.has(row.id) ? '取消选择 ' : '选择 ') + row.title);
         pick.setAttribute('aria-pressed', String(this.selected.has(row.id)));
@@ -19846,48 +19939,161 @@ const VRNoteMix = (() => {
           for (const item of range) checked ? this.selected.add(item.id) : this.selected.delete(item.id);
           this.anchor = row.id; this.renderList();
         });
-        const title = element(top, 'a', row.title, 'vr-note-mix-title internal-link');
+        const titleGroup = dataMode ? element(top, 'div', undefined, 'vr-note-mix-title-group') : top;
+        const title = element(titleGroup, 'a', row.title, 'vr-note-mix-title internal-link');
+        let detailToggle;
+        if (dataMode) {
+          detailToggle = action(titleGroup, '▸ 详细内容与编辑', () => {
+            detail.hidden = !detail.hidden;
+            detailToggle.setAttribute('aria-expanded', String(!detail.hidden));
+            detailToggle.textContent = (detail.hidden ? '▸' : '▾') + ' 详细内容与编辑';
+          });
+          detailToggle.className = 'vr-note-mix-detail-toggle';
+          detailToggle.setAttribute('aria-expanded', 'false');
+          detailToggle.setAttribute('aria-label', row.title + '的详细内容与编辑');
+        }
+        let suppressClick = false;
+        title.addEventListener('click', event => {
+          if (suppressClick) { event.preventDefault(); event.stopImmediatePropagation?.(); }
+        });
+        title.draggable = false;
         if(row.kind==='note'){title.setAttribute('href',row.path);title.setAttribute('data-href',row.path);title.addEventListener('click',event=>{event.preventDefault();void this.app.workspace.openLinkText(row.path,this.model.path||catalogPath(this.target),event.ctrlKey||event.metaKey);});}
         else {
           title.textContent=row.title;
           if (this.kind === 'data' && row.kind === 'category' && !row.uncategorized) {
-            const remove = action(top, '删除分类', () => this.deleteCategory(row));
-            remove.setAttribute('aria-label', '删除分类 ' + row.title);
+            const controls = element(top, 'div', undefined, 'vr-note-mix-category-actions');
+            const add = action(controls, '增加子分类', () => {
+              this.addingChild = row.id; this.renderList();
+            });
+            add.setAttribute('aria-label', '增加子分类 ' + row.title);
+            add.disabled = row.level >= 6;
+            if (add.disabled) add.title = '分类最多六级';
+            const removeLabel = row.level > 1 ? '删除子分类' : '删除分类';
+            const remove = action(controls, removeLabel, () => this.deleteCategory(row));
+            remove.setAttribute('aria-label', removeLabel + ' ' + row.title);
           }
+        }
+        if (this.addingChild === row.id) {
+          const form = element(card, 'form', undefined, 'vr-note-mix-toolbar');
+          const input = element(form, 'input'); input.placeholder = '子分类名称';
+          input.setAttribute('aria-label', '子分类名称 ' + row.title);
+          const confirm = element(form, 'button', '确认增加'); confirm.type = 'submit';
+          action(form, '取消增加', () => { this.addingChild = null; this.renderList(); });
+          form.addEventListener('submit', event => {
+            event.preventDefault();
+            try { this.addCategory(row, input); } catch (error) { notify(error); }
+          });
+          input.focus?.();
         }
         const drag = element(top, 'button', '⠿', 'vr-note-mix-drag'); drag.type = 'button';
         drag.setAttribute('aria-label', '按住并拖动 ' + row.title + ' 调整位置');
-        let start = null, longPress = null, armed = false, moved = false;
-        const clearDrag = () => { clearTimeout(longPress); start = null; armed = false; moved = false; this.dragging = null; };
-        drag.addEventListener('pointerdown', event => {
+        if (dataMode && row.uncategorized) drag.hidden = true;
+        let start = null, longPress = null, armed = false, moved = false, dropTarget = null, capture = null;
+        const doc = this.list.ownerDocument || globalThis.document;
+        const clearDropMarker = () => {
+          this.list?.querySelectorAll('.is-drop-target, .is-drop-before, .is-drop-after, .is-drop-inside').forEach(node => {
+            node.classList.remove('is-drop-target', 'is-drop-before', 'is-drop-after', 'is-drop-inside');
+          });
+        };
+        const clearDrag = () => {
+          const pointer = start?.id, owner = capture;
+          clearTimeout(longPress); clearDropMarker(); start = null; armed = false; moved = false; dropTarget = null; capture = null; this.dragging = null;
+          this.list?.classList?.remove?.('is-dragging');
+          if (owner?.hasPointerCapture?.(pointer)) owner.releasePointerCapture(pointer);
+          if (this.cancelDrag === clearDrag) this.cancelDrag = null;
+        };
+        const locateDropTarget = event => {
+          const hit = doc?.elementFromPoint?.(event.clientX, event.clientY);
+          if (!hit || !this.list.contains(hit)) return null;
+          const excluded = new Set(selectedRoots(this.rows, this.selected).flatMap(root => this.rows.slice(root.start, root.end).map(item => item.id)));
+          const cards = Array.from(this.list.querySelectorAll('[data-note-mix-id]'));
+          let candidate = cards.find(item => {
+            const rect = item.getBoundingClientRect();
+            return event.clientY >= rect.top && event.clientY <= rect.bottom;
+          });
+          if (!candidate) {
+            // Resolve the space between cards without losing the destination group.
+            candidate = cards.reduce((best, item) => {
+              if (excluded.has(item.getAttribute('data-note-mix-id'))) return best;
+              const rect = item.getBoundingClientRect();
+              const distance = Math.min(Math.abs(event.clientY - rect.top), Math.abs(event.clientY - rect.bottom));
+              return !best || distance < best.distance ? {item, distance} : best;
+            }, null)?.item;
+          }
+          if (!candidate) return null;
+          const id = candidate.getAttribute('data-note-mix-id');
+          if (!id || excluded.has(id)) return null;
+          const targetRow = this.rows.find(item => item.id === id);
+          if (!targetRow) return null;
+          const rect = (dataMode ? candidate.firstElementChild : candidate).getBoundingClientRect();
+          const position = (event.clientY - rect.top) / Math.max(1, rect.height);
+          const roots = selectedRoots(this.rows, this.selected);
+          const movingCategory = roots.some(root => root.row.kind === 'category');
+          let placement = position < .5 ? 'before' : 'after';
+          if (targetRow.kind === 'category' && !movingCategory) placement = 'inside';
+          if (movingCategory && targetRow.uncategorized) placement = 'before';
+          else if (dataMode && targetRow.kind === 'category' && movingCategory) {
+            placement = position < .25 ? 'before' : position >= .75 ? 'after' : 'inside';
+          }
+          if (dataMode && !canDropDataRows(this.rows, roots, targetRow, placement)) return null;
+          if (dataMode && targetRow.kind === 'category' && placement === 'after') {
+            const end = subtreeEnd(this.rows, this.rows.indexOf(targetRow));
+            const descendants = new Set(this.rows.slice(this.rows.indexOf(targetRow) + 1, end).map(item => item.id));
+            const last = cards.findLast(item => descendants.has(item.getAttribute('data-note-mix-id')) && !excluded.has(item.getAttribute('data-note-mix-id')));
+            if (last) return {id, placement, element: last};
+          }
+          return {id, placement, element: candidate};
+        };
+        const showDropMarker = target => {
+          clearDropMarker();
+          if (!target) return;
+          target.element.classList.add('is-drop-target', 'is-drop-' + target.placement);
+        };
+        const beginDrag = event => {
           if (event.button !== undefined && event.button !== 0) return;
+          if (row.uncategorized && dataMode) return;
+          if (!dataMode && event.currentTarget === title && !this.selected.has(row.id)) return;
+          this.cancelDrag?.(); suppressClick = false;
           start = {x: event.clientX, y: event.clientY, id: event.pointerId, type: event.pointerType};
           moved = false; armed = event.pointerType !== 'touch';
           if (event.pointerType === 'touch') longPress = setTimeout(() => { armed = true; }, 420);
-          drag.setPointerCapture?.(event.pointerId);
-        });
-        drag.addEventListener('pointermove', event => {
+          capture = event.currentTarget || drag; this.cancelDrag = clearDrag;
+          capture.setPointerCapture?.(event.pointerId);
+        };
+        const moveDrag = event => {
           if (!start || event.pointerId !== start.id) return;
-          const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+          const distance = dataMode ? Math.abs(event.clientY - start.y) : Math.hypot(event.clientX - start.x, event.clientY - start.y);
           if (distance > 9) moved = true;
           if (start.type === 'touch' && !armed && distance > 9) { clearDrag(); return; }
           if (armed && moved) {
             event.preventDefault(); this.dragging = row.id;
+            suppressClick = true; this.list.classList?.add('is-dragging');
             if (!this.selected.has(row.id)) { this.selected.clear(); this.selected.add(row.id); }
+            dropTarget = locateDropTarget(event); showDropMarker(dropTarget);
           }
-        });
-        drag.addEventListener('pointerup', event => {
+        };
+        const endDrag = event => {
           if (!start || event.pointerId !== start.id) return;
-          const shouldDrop = armed && moved;
-          const target = shouldDrop && document.elementFromPoint?.(event.clientX, event.clientY)?.closest('[data-note-mix-id]');
+          const shouldDrop = armed && moved, target = shouldDrop ? locateDropTarget(event) : null;
           clearDrag();
-          if (target && target.getAttribute('data-note-mix-id') !== row.id) this.drop(target.getAttribute('data-note-mix-id'));
+          if (suppressClick) setTimeout(() => { suppressClick = false; }, 0);
+          if (target) this.drop({id: target.id, placement: target.placement});
           else if (shouldDrop) this.renderList();
-        });
-        drag.addEventListener('pointercancel', clearDrag);
-        drag.addEventListener('lostpointercapture', () => { if (start) clearDrag(); });
-        const detail = element(card, 'details', undefined, 'vr-note-mix-detail');
-        element(detail, 'summary', '详细内容与编辑');
+        };
+        for (const source of [drag, title]) {
+          source.addEventListener('dragstart', event => event.preventDefault());
+          source.addEventListener('pointerdown', beginDrag);
+          source.addEventListener('pointermove', moveDrag);
+          source.addEventListener('pointerup', endDrag);
+          source.addEventListener('pointercancel', clearDrag);
+          source.addEventListener('lostpointercapture', () => { if (start) clearDrag(); });
+        }
+        if (row.kind === 'note' && this.showProperties) {
+          element(card, 'div', '分类 · ' + (row.category || '未分类') + '　顺序 · ' + row.order, 'vr-note-mix-row-properties');
+        }
+        const detail = element(card, dataMode ? 'div' : 'details', undefined, 'vr-note-mix-detail');
+        if (dataMode) detail.hidden = true;
+        else element(detail, 'summary', '详细内容与编辑');
         if (row.kind === 'note') {
           element(detail, 'p', '修改时间 · ' + new Date(row.mtime).toLocaleString());
           this.field(detail, '分类', row.category, value => { placeInCategory(this.rows, row, value); this.renderList(); });
@@ -19906,7 +20112,9 @@ const VRNoteMix = (() => {
           }
         }
         const moves = element(detail, 'div', undefined, 'vr-note-mix-toolbar');
-        for (const [label, direction] of [['↑', 'up'], ['↓', 'down'], ['←', 'left'], ['→', 'right']]) {
+        const directions = [['↑', 'up'], ['↓', 'down']];
+        if (!dataMode) directions.push(['←', 'left'], ['→', 'right']);
+        for (const [label, direction] of directions) {
           action(moves, label, () => { this.selected.clear(); this.selected.add(row.id); this.move(direction); }).setAttribute('aria-label', label + ' ' + row.title);
         }
       }
