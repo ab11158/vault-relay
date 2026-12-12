@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {load, host, A} = require('./test-flow.cjs');
+const {load, host, publish, receive, A, B} = require('./test-flow.cjs');
 // Fixtures use JSON scalar notation, which is also valid YAML. Production uses Obsidian's YAML API.
 const fixtureYaml = {
   parseYaml(text) {
@@ -19,11 +19,11 @@ class TestMenu {
   static forEvent(event){event.preventDefault();if(!event.testMenu){event.testMenu=new TestMenu();event.testMenu.addItem(item=>item.setTitle('复制图片'));}return event.testMenu;}
   showAtMouseEvent(event){this.event=event;}
 }
-async function fixture(desktop, ios) {
+async function fixture(desktop, ios, deviceId=A) {
   const webShares=[];
   const navigator={canShare:()=>true,share:options=>{webShares.push(options);return Promise.resolve();}};
   const P = load(desktop, ios, {browser: !desktop,navigator,obsidian: {...yaml,Menu:TestMenu}});
-  const h = await host(P, A, 'Note Mix test');
+  const h = await host(P, deviceId, 'Note Mix test');
   const vault = h.p.app.vault, lookup = vault.getAbstractFileByPath;
   vault.getAbstractFileByPath = path => {
     const file = lookup(path);
@@ -118,8 +118,88 @@ async function fixture(desktop, ios) {
     modal.rows.push({id: 'empty-category', kind: 'category', title: '待补充', level: 1});
     modal.changed(); await modal.save();
     const catalog = await h.adapter.read('Folder/总目录.md');
-    assert(mix.catalogText(modal.rows,'Folder','User introduction\n'+catalog+'User footer\n').startsWith('User introduction\n'));
-    assert(mix.catalogText(modal.rows,'Folder','User introduction\n'+catalog+'User footer\n').endsWith('User footer\n'));
+    assert.equal(mix.catalogText(modal.rows,'Folder','User introduction\n'+catalog+'User footer\n'),catalog,'catalog saves retain only the index');
+
+    const header='---\n"aliases": ["Index"]\n---\n';
+    const contaminated=header+'![[../attachments/欢迎.md/old.png]]'+catalog+'\n![remote](https://example.test/image.png)\n[附件](../attachments/欢迎.md/file.pdf)\nCopied note body\n';
+    const clean=header+catalog;
+    assert.equal(mix.pureCatalogText(contaminated,'Folder/总目录.md'),clean,'old embeds and body are removed while metadata and category layout survive');
+    assert.equal(mix.pureCatalogText(clean,'Folder/总目录.md'),clean,'catalog cleanup is idempotent');
+    assert.equal(mix.pureCatalogText(contaminated,'Other/总目录.md'),null,'a catalog with a different owning folder is preserved');
+    assert.equal(mix.pureCatalogText('![[photo.png]]','Personal/总目录.md'),null,'an ordinary note with the same name is preserved');
+    const crlf=clean.replaceAll('\n','\r\n');
+    assert.equal(mix.pureCatalogText(crlf,'Folder/总目录.md'),crlf,'catalog cleanup retains CRLF and frontmatter');
+    await h.write('attachments/欢迎.md/original.png','original-image-bytes');
+    await h.write('attachments/欢迎.md/notes.md','# Markdown attachment\n');
+    await h.write('欢迎.md','# Welcome\n![[attachments/欢迎.md/original.png]]\n');
+    const welcomeBefore=await h.adapter.read('欢迎.md');
+    const imageBefore=await h.adapter.readBinary('attachments/欢迎.md/original.png');
+    const catalogEvents=new Map(),startup=[],unload=[];
+    const observedVault=Object.create(vault);
+    observedVault.on=(type,callback)=>{catalogEvents.set(type,callback);return {};};
+    let catalogWrites=0;
+    const catalogProcess=vault.process;
+    observedVault.process=async(file,transform)=>{catalogWrites++;return catalogProcess(file,transform);};
+    const catalogPlugin={app:{vault:observedVault,workspace:{onLayoutReady:callback=>startup.push(callback)}},registerEvent(){},register:callback=>unload.push(callback)};
+    const settled=async()=>{
+      for(let attempt=0;attempt<80;attempt++){
+        if(await h.adapter.read('Folder/总目录.md')===clean)return;
+        await new Promise(resolve=>setTimeout(resolve,5));
+      }
+      assert.fail('catalog normalization did not finish');
+    };
+    await h.write('Folder/总目录.md',contaminated);
+    mix.installPureCatalogs(catalogPlugin);
+    startup[0]();await settled();
+    assert.equal(catalogWrites,1,'startup normalizes an old mixed catalog once');
+    assert.equal(await h.adapter.read('欢迎.md'),welcomeBefore,'cleanup preserves the owner note and its image reference');
+    assert.deepEqual(await h.adapter.readBinary('attachments/欢迎.md/original.png'),imageBefore,'cleanup preserves the original image bytes');
+    assert(!(await mix.loadData(h.p,'')).rows.some(row=>row.kind==='note'&&row.path.startsWith('attachments/')),'Markdown attachments do not become catalog notes');
+    await assert.rejects(attachments.copyAndInsert(h.p.app,editor,'Folder/总目录.md',[{name:'blocked.png',arrayBuffer:async()=>new Uint8Array([4]).buffer}]),/总目录仅用于/);
+    assert.equal(await h.adapter.exists('attachments/Folder/总目录.md/blocked.png'),false,'inserting into the index is rejected before copying bytes');
+    const indexBefore=await h.adapter.read('Folder/总目录.md');
+    const indexMtime=(await h.adapter.stat('Folder/总目录.md')).mtime;
+    let active=true,wrongEditorWrites=0;
+    const switchEditor={getCursor:()=>({line:0,ch:0}),replaceRange:()=>wrongEditorWrites++};
+    await attachments.copyAndInsert(h.p.app,switchEditor,'欢迎.md',[{name:'late.png',arrayBuffer:async()=>{active=false;return new Uint8Array([9,8,7]).buffer;}}],()=>active);
+    assert.equal(wrongEditorWrites,0,'switching views during a file read cannot insert into the new note');
+    assert.match(await h.adapter.read('欢迎.md'),/!\[\[attachments\/欢迎\.md\/late\.png\]\]/,'a late result is inserted in the original owner note');
+    assert.equal(await h.adapter.read('Folder/总目录.md'),indexBefore);
+    assert.equal((await h.adapter.stat('Folder/总目录.md')).mtime,indexMtime,'adding an image leaves the index file untouched');
+    const image=vault.getAbstractFileByPath('attachments/欢迎.md/late.png');
+    for(const type of ['create','modify','rename'])catalogEvents.get(type)(image);
+    catalogEvents.get('modify')(vault.getAbstractFileByPath('欢迎.md'));
+    await new Promise(resolve=>setTimeout(resolve,25));
+    assert.equal(catalogWrites,1,'attachment and owner-note changes never write the catalog');
+    for(const type of ['create','modify','rename']){
+      await h.write('Folder/总目录.md',contaminated);
+      catalogEvents.get(type)(vault.getAbstractFileByPath('Folder/总目录.md'));
+      await settled();
+    }
+    assert.equal(catalogWrites,4,'created, imported/replaced, and renamed catalogs receive the same cleanup');
+    catalogPlugin.engine={busy:true};
+    await h.write('Folder/总目录.md',contaminated);
+    catalogEvents.get('modify')(vault.getAbstractFileByPath('Folder/总目录.md'));
+    await new Promise(resolve=>setTimeout(resolve,35));
+    assert.equal(await h.adapter.read('Folder/总目录.md'),contaminated,'import byte verification holds index cleanup');
+    catalogPlugin.engine.busy=false;
+    await settled();
+    await h.write('Folder/总目录.md',contaminated);
+    const racingProcess=observedVault.process;
+    observedVault.process=async(file,transform)=>{
+      await h.write(file.path,contaminated.replace('"待补充"','"并发分类"'));
+      return racingProcess(file,transform);
+    };
+    await mix.normalizeCatalog(observedVault,vault.getAbstractFileByPath('Folder/总目录.md'));
+    assert.match(await h.adapter.read('Folder/总目录.md'),/并发分类/,'cleanup keeps a category changed while it was waiting for the file');
+    observedVault.process=racingProcess;
+    await h.write('Folder/总目录.md',clean);
+    const pureContainer=new mix.MixModal(h.p,'data','Folder').contentEl;
+    await mix.renderDataCatalog(h.p,pureContainer,'Folder',{sourcePath:'Folder/总目录.md'});
+    assert.equal(pureContainer.querySelectorAll('img').length,0);
+    assert.equal(pureContainer.querySelectorAll('a').length,2,'the index displays note links without attachment entries');
+    assert(!pureContainer.textContent.includes('Copied note body'));
+    unload.forEach(dispose=>dispose());
     const unchanged=await h.adapter.read('Folder/A.md');
     modal.rows.find(row=>row.path==='Folder/A.md').order=99;modal.changed();modal.close();
     assert.equal(modal.closed,undefined,'cancel with a draft keeps the editor available');
@@ -127,7 +207,7 @@ async function fixture(desktop, ios) {
     await prompt.contentEl.querySelectorAll('button').find(button=>button.textContent==='继续编辑').click();
     assert.equal(await h.adapter.read('Folder/A.md'),unchanged,'draft does not write');
     await modal.load();
-    assert.match(catalog, /此目录由 Data Mix 管理/);
+    assert.match(catalog, /```data-mix/);
     assert.match(catalog, /\"title\":\"待补充\"/);
     assert.match(catalog, /Folder/);
     const catalogContainer=new mix.MixModal(h.p,'data','Folder').contentEl; await mix.renderDataCatalog(h.p,catalogContainer,'Folder',{sourcePath:'Folder/总目录.md'});
@@ -222,10 +302,100 @@ async function fixture(desktop, ios) {
     assert.deepEqual(openedMenus.at(-1).items.map(item=>item.title),['复制图片','保存图片'],'embedded image save preserves existing host actions');
     attachments.addFileMenuItems(h.p,openedMenus.at(-1),h.p.app.vault.getAbstractFileByPath('attachments/Attachment source.md/photo.png'));
     assert.equal(openedMenus.at(-1).items.filter(item=>item.title==='保存图片').length,1,'native file-menu and image hooks share one save action');
-    mix.installNoteActions(h.p);
-    const leafChange=h.workspaceEvents.get('active-leaf-change'),actions=[];
-    leafChange({view:{getViewType:()=> 'markdown',addAction:(icon,title,callback)=>actions.push({icon,title,callback})}});
-    assert.deepEqual(actions.map(item=>item.title),['插入附件','生成或编辑 Table Mix','页面缩放','一般设置'],'all note toolbar actions install on Markdown views');
+    const cleanup=[],actions=[];
+    h.p.register=dispose=>cleanup.push(dispose);
+    const view={getViewType:()=> 'markdown',addAction(icon,title,callback){
+      const action={icon,title,callback,remove(){actions.splice(actions.indexOf(action),1);}};
+      actions.push(action);
+      return action;
+    }};
+    h.p.app.workspace.iterateAllLeaves=visit=>visit({view});
+    const nativeAction=view.addAction('book','阅读视图',()=>{});
+    const expected=['阅读视图','插入附件','生成或编辑 Table Mix','页面缩放','一般设置'];
+    for(let cycle=0;cycle<2;cycle++){
+      mix.installNoteActions(h.p);
+      h.workspaceEvents.get('active-leaf-change')({view});
+      assert.deepEqual(actions.map(item=>item.title),expected,'each view gets one set of plugin actions');
+      cleanup.splice(0).forEach(dispose=>dispose());
+      assert.deepEqual(actions,[nativeAction],'unloading removes only plugin actions from the existing view');
+    }
+
+    const sender=await fixture(desktop,ios,B);
+    const incomingFolder='Imported',incomingNote=incomingFolder+'/欢迎.md',incomingIndex=incomingFolder+'/总目录.md';
+    const incomingImage='attachments/'+incomingNote+'/photo.png';
+    await sender.write(incomingNote,'# Owner\n![image]('+incomingImage+')\n');
+    await sender.write(incomingImage,'original-package-image');
+    const incomingRows=(await sender.mix.loadData(sender.p,incomingFolder)).rows;
+    const incomingClean=sender.mix.catalogText(incomingRows,incomingFolder,'');
+    await sender.write(incomingIndex,'![copied]('+incomingImage+')\n'+incomingClean);
+    const liveEvents=new Map();
+    vault.on=(type,callback)=>{const listeners=liveEvents.get(type)||[];listeners.push(callback);liveEvents.set(type,listeners);return {};};
+    const emit=(type,file)=>{for(const listener of liveEvents.get(type)||[])listener(file);};
+    const createNote=vault.create,modifyNote=vault.modify,createBinary=vault.createBinary,modifyBinary=vault.modifyBinary,processNote=vault.process;
+    vault.create=async(path,text)=>{const file=await createNote(path,text);emit('create',file);return file;};
+    vault.modify=async(file,text)=>{if(modifyNote)await modifyNote(file,text);else await h.adapter.write(file.path,text);emit('modify',file);};
+    vault.createBinary=async(path,bytes)=>{const file=await createBinary(path,bytes);emit('create',file);return file;};
+    vault.modifyBinary=async(file,bytes)=>{await modifyBinary(file,bytes);emit('modify',file);};
+    vault.process=async(file,transform)=>{await processNote(file,transform);emit('modify',file);};
+    mix.installPureCatalogs(h.p);
+    const packet=await publish(sender);
+    await receive(h,packet);
+    for(let attempt=0;attempt<100&&await h.adapter.read(incomingIndex)!==incomingClean;attempt++)await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(await h.adapter.read(incomingIndex),incomingClean,'confirmed ZIP imports normalize a mixed catalog after hash verification');
+    assert.equal(await h.adapter.read(incomingNote),await sender.adapter.read(incomingNote),'ZIP import preserves the owner body and image link');
+    assert.deepEqual(await h.adapter.readBinary(incomingImage),await sender.adapter.readBinary(incomingImage),'ZIP import preserves the original attachment');
+    console.log('PASS '+name+' pure-index ZIP import, original note/image retention and delayed cleanup');
+    const copy=h.p.constructor.__testing.v5215,tools=h.p.constructor.__testing.tools;
+    const copyFolder='Copied',copyNote=copyFolder+'/欢迎.md',copyIndex=copyFolder+'/总目录.md';
+    const copyImage='attachments/'+copyNote+'/photo.png';
+    const copyBody='# Copied owner\n![image]('+copyImage+')\n';
+    await sender.write(copyNote,copyBody);
+    await sender.write(copyImage,'original-copy-image');
+    const copyClean=mix.catalogText((await sender.mix.loadData(sender.p,copyFolder)).rows,copyFolder,'');
+    const copyMixed='![copied]('+copyImage+')\n'+copyClean;
+    const copyItems=[];
+    for(const [path,text] of [[copyIndex,copyMixed],[copyNote,copyBody],[copyImage,'original-copy-image']]){
+      const bytes=new TextEncoder().encode(text);
+      copyItems.push({path,bytes,sha256:await tools.sha256(bytes)});
+    }
+    const decoded=await copy.decodeCopy(await copy.encodeCopy(copyItems));
+    const target=copy.currentTarget(h.p),readCopy=target.read;
+    target.read=async path=>{await new Promise(resolve=>setTimeout(resolve,20));return readCopy(path);};
+    const plan=await copy.copyPlan(decoded,target,'');
+    const copied=await copy.applyCopy(plan,target);
+    assert.deepEqual(normalize(copied.errors),[],'index cleanup must wait for copy readback verification');
+    assert.deepEqual(Array.from(copied.written),[copyIndex,copyNote,copyImage]);
+    for(let attempt=0;attempt<100&&await h.adapter.read(copyIndex)!==copyClean;attempt++)await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(await h.adapter.read(copyIndex),copyClean,'copied mixed indexes become pure after verification');
+    assert.equal(await h.adapter.read(copyNote),copyBody,'copy retains the original owner note');
+    assert.deepEqual(await h.adapter.readBinary(copyImage),await sender.adapter.readBinary(copyImage),'copy retains image bytes');
+    console.log('PASS '+name+' pure-index VR-Copy import and original note/image retention');
+    const ordinaryFolder='Ordinary',ordinaryNote=ordinaryFolder+'/欢迎.md',ordinaryIndex=ordinaryFolder+'/总目录.md';
+    const ordinaryImage='attachments/'+ordinaryNote+'/photo.png';
+    const ordinaryBody='# Ordinary owner\n![image]('+ordinaryImage+')\n';
+    await sender.write(ordinaryNote,ordinaryBody);
+    const ordinaryClean=mix.catalogText((await sender.mix.loadData(sender.p,ordinaryFolder)).rows,ordinaryFolder,'');
+    const ordinaryMixed='![copied]('+ordinaryImage+')\n'+ordinaryClean;
+    const archive=new h.p.constructor.__testing.zip();
+    archive.file(ordinaryIndex,ordinaryMixed);
+    archive.file(ordinaryNote,ordinaryBody);
+    archive.file(ordinaryImage,'original-ordinary-image');
+    const raw=await archive.generateAsync({type:'arraybuffer'});
+    const report=await h.p.constructor.__testing.importer.inspect({name:'notes.zip',size:raw.byteLength,arrayBuffer:async()=>raw},{plugin:h.p,app:h.p.app,desktop});
+    const ordinaryResult=await h.p.applyOther(report);
+    assert.equal(ordinaryResult.added,3);
+    assert.equal(h.p._dataMixImporting,0,'successful imports release the cleanup hold');
+    const history=h.p.data.v5215ImportHistory[0];
+    assert(history.items.some(item=>item.path===ordinaryIndex),'original imported bytes are journaled before index cleanup');
+    for(let attempt=0;attempt<100&&await h.adapter.read(ordinaryIndex)!==ordinaryClean;attempt++)await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(await h.adapter.read(ordinaryIndex),ordinaryClean,'ordinary ZIP imports normalize old mixed indexes');
+    assert.equal(await h.adapter.read(ordinaryNote),ordinaryBody,'ordinary ZIP imports retain note references');
+    assert.equal(await h.adapter.read(ordinaryImage),'original-ordinary-image','ordinary ZIP imports retain attachments');
+    await assert.rejects(mix.withCatalogCleanupPaused(h.p,async()=>{throw Error('import failed');}),/import failed/);
+    assert.equal(h.p._dataMixImporting,0,'failed imports release the cleanup hold');
+    console.log('PASS '+name+' pure-index ordinary ZIP import and verified import journal');
+
+
     console.log('PASS '+name+' Data Mix/Table Mix properties, nested moves, catalog, selection, save, stale writes, rollback and folder entry');
   }
 })().catch(error=>{console.error(error);process.exitCode=1;});

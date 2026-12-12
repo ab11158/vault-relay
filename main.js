@@ -12808,7 +12808,7 @@ const VR5215=(()=>{
         assertVaultContentDestination(vault,rel);
         VR601.physical(p,rel);
       };
-      return {name:vault.getName(),async read(rel){
+      return {plugin:p,name:vault.getName(),async read(rel){
         check(rel);
         if(!await a.exists(rel))return null;
         const stat=await a.stat(rel);
@@ -12831,12 +12831,14 @@ const VR5215=(()=>{
       for(const item of items){const path=safePath(prefix+item.path),old=await target.read(path);plan.push({...item,path,status:old===null?'新增':await tools.sha256(old)===item.sha256?'相同跳过':'冲突'});}return plan;
     }
     async function applyCopy(plan,target){
-      if(plan.some(x=>x.status==='冲突'))throw Error('存在同名不同内容；请更换目标目录，本次不写入');
-      for(const item of plan){if(await tools.sha256(item.bytes)!==item.sha256)throw Error('预览后源内容变化');const old=await target.read(item.path);if((old===null?'新增':await tools.sha256(old)===item.sha256?'相同跳过':'冲突')!==item.status)throw Error('预览后目标变化，请重新预览');}
-      const result={written:[],skipped:[],errors:[]};
-      for(const item of plan){if(item.status==='相同跳过'){result.skipped.push(item.path);continue;}
-        try{await target.write(item.path,item.bytes);if(await tools.sha256(await target.read(item.path))!==item.sha256)throw Error('写后 SHA 核验失败');result.written.push(item.path);}catch(e){result.errors.push(item.path+'：'+e.message);break;}}
-      return result;
+      return VRNoteMix.withCatalogCleanupPaused(target.plugin,async()=>{
+        if(plan.some(x=>x.status==='冲突'))throw Error('存在同名不同内容；请更换目标目录，本次不写入');
+        for(const item of plan){if(await tools.sha256(item.bytes)!==item.sha256)throw Error('预览后源内容变化');const old=await target.read(item.path);if((old===null?'新增':await tools.sha256(old)===item.sha256?'相同跳过':'冲突')!==item.status)throw Error('预览后目标变化，请重新预览');}
+        const result={written:[],skipped:[],errors:[]};
+        for(const item of plan){if(item.status==='相同跳过'){result.skipped.push(item.path);continue;}
+          try{await target.write(item.path,item.bytes);if(await tools.sha256(await target.read(item.path))!==item.sha256)throw Error('写后 SHA 核验失败');result.written.push(item.path);}catch(e){result.errors.push(item.path+'：'+e.message);break;}}
+        return result;
+      });
     }
     function previewCopy(panel,items,target){
       const p=panel.plugin,m=dialog(panel.app,'复制到… · '+target.name),folder=el(m.contentEl,'input');folder.placeholder='目标目录（留空为知识库根目录）';folder.setAttribute('aria-label','复制目标目录');
@@ -12873,10 +12875,14 @@ const VR5215=(()=>{
     };
     // Ordinary ZIP imports write real notes but older versions did not journal them.
     const original=P.prototype.applyOther;
-    P.prototype.applyOther=async function(report){const result=await original.call(this,report);
-      if(report.kind==='ordinary'){const items=[];for(const x of report.newItems||[])if(await this.app.vault.adapter.exists(x.path)&&await this.v5Hash(await this.v5Read(x.path))===x.sha256)items.push({path:x.path,action:'create',afterSha:x.sha256});
-        if(items.length){this.data.v5215ImportHistory||=[];this.data.v5215ImportHistory.unshift({groupId:this.data.groupId,createdAt:new Date().toISOString(),items});this.data.v5215ImportHistory=this.data.v5215ImportHistory.slice(0,100);await this.persistTransport();}}
-      return result;};
+    P.prototype.applyOther=async function(report){
+      return VRNoteMix.withCatalogCleanupPaused(this,async()=>{
+        const result=await original.call(this,report);
+        if(report.kind==='ordinary'){const items=[];for(const x of report.newItems||[])if(await this.app.vault.adapter.exists(x.path)&&await this.v5Hash(await this.v5Read(x.path))===x.sha256)items.push({path:x.path,action:'create',afterSha:x.sha256});
+          if(items.length){this.data.v5215ImportHistory||=[];this.data.v5215ImportHistory.unshift({groupId:this.data.groupId,createdAt:new Date().toISOString(),items});this.data.v5215ImportHistory=this.data.v5215ImportHistory.slice(0,100);await this.persistTransport();}}
+        return result;
+      });
+    };
     return {prepare,readItem,encodeCopy,decodeCopy,currentTarget,copyPlan,applyCopy};
   }
   return {install,safePath,selection,importedRecords,references,groups,downloadTarget,androidList,scanUnbound};
@@ -19533,11 +19539,69 @@ const VRNoteMix = (() => {
   function catalogText(rows, folder, old) {
     assignCategories(rows);
     const layout = rows.map(row => row.kind === 'note' ? {id: row.id, category: row.category, order: row.order} : {id: row.id, kind: row.kind, title: row.title, level: row.level, ...(row.uncategorized ? {uncategorized:true} : {})});
-    const lines = [START, '# 总目录', '', '此目录由 Data Mix 管理。笔记链接和分类显示在下方列表区域。', '', '```data-mix', JSON.stringify({folder, layout}), '```', '', END];
-    const managed = lines.join('\n');
-    const start = old.indexOf(START), end = old.indexOf(END);
-    if (start >= 0 && end >= start) return old.slice(0, start) + managed + old.slice(end + END.length);
-    return old + (old && !old.endsWith('\n\n') ? '\n\n' : '') + managed + '\n';
+    return formatCatalog({folder, layout}, old);
+  }
+  function formatCatalog(config, old) {
+    const meta = frontmatter(old);
+    const lines = [START, '```data-mix', JSON.stringify(config), '```', END];
+    const eol = old.includes('\r\n') ? '\r\n' : '\n';
+    const header = old.slice(0, meta.end || meta.bom.length);
+    return header + (meta.end && !header.endsWith('\n') ? eol : '') + lines.join(eol) + eol;
+  }
+  function pureCatalogText(text, path) {
+    if (path.startsWith('attachments/') || path.startsWith('VaultRelay-Transfer/') || path.split('/').pop() !== '总目录.md') return null;
+    const start = text.indexOf(START), end = text.indexOf(END, start);
+    if (start < 0 || end < start) return null;
+    const source = /```data-mix\r?\n([^\r\n]+)\r?\n```/.exec(text.slice(start, end));
+    if (!source) return null;
+    const config = JSON.parse(source[1]);
+    if (catalogPath(safeFolder(config.folder)) !== path || !Array.isArray(config.layout)) return null;
+    return formatCatalog(config, text);
+  }
+  async function normalizeCatalog(vault, file) {
+    if (file?.extension !== 'md' || file.name !== '总目录.md' || isObsidianConfigPath(vault, file.path)) return;
+    assertVaultContentDestination(vault, file.path);
+    const before = await vault.read(file), after = pureCatalogText(before, file.path);
+    if (after === null || after === before) return;
+    // Re-evaluate the latest contents inside the host's atomic file update.
+    await vault.process(file, current => pureCatalogText(current, file.path) ?? current);
+  }
+  async function withCatalogCleanupPaused(plugin, action) {
+    if (!plugin) return action();
+    plugin._dataMixImporting = (plugin._dataMixImporting || 0) + 1;
+    try { return await action(); }
+    finally { plugin._dataMixImporting--; }
+  }
+  function installPureCatalogs(plugin) {
+    const vault = plugin.app.vault, pending = new Set(), running = new Set();
+    let disposed = false;
+    plugin.register?.(() => { disposed = true; pending.clear(); });
+    const changed = async file => {
+      if (disposed || file?.extension !== 'md' || file.name !== '总目录.md') return;
+      const path = file.path;
+      pending.add(path);
+      if (running.has(path)) return;
+      running.add(path);
+      try {
+        while (!disposed && pending.delete(path)) {
+          // Incoming writes must finish their byte verification before index cleanup.
+          await plugin.job;
+          while (!disposed && (plugin.engine?.busy || plugin.engine?._v606Applying || plugin.engine?.publishing || plugin._v611Recovering || plugin._v70Sealing || plugin._dataMixImporting)) {
+            await new Promise(resolve => setTimeout(resolve, 25));
+          }
+          if (disposed) return;
+          const current = vault.getAbstractFileByPath(path);
+          if (current) await normalizeCatalog(vault, current);
+        }
+      } catch (error) { notify(error); }
+      finally { running.delete(path); pending.delete(path); }
+    };
+    for (const type of ['create', 'modify', 'rename']) {
+      if (vault.on) plugin.registerEvent(vault.on(type, file => void changed(file)));
+    }
+    if (vault.getMarkdownFiles) plugin.app.workspace?.onLayoutReady?.(() => {
+      for (const file of vault.getMarkdownFiles()) void changed(file);
+    });
   }
   function outline(text) {
     const meta = frontmatter(text);
@@ -19670,7 +19734,7 @@ const VRNoteMix = (() => {
     const notes = [], originals = new Map();
     for (const file of vault.getMarkdownFiles()) {
       if (file.path === path || folder && !file.path.startsWith(folder + '/')) continue;
-      if (file.path.startsWith('VaultRelay-Transfer/') || isObsidianConfigPath(vault, file.path)) continue;
+      if (file.path.startsWith('attachments/') || file.path.startsWith('VaultRelay-Transfer/') || isObsidianConfigPath(vault, file.path)) continue;
       const text = await vault.read(file);
       if (text.includes(START) && text.includes(END)) continue;
       const meta = frontmatter(text).data, order = Number(meta['顺序']);
@@ -20235,6 +20299,7 @@ const VRNoteMix = (() => {
     assertVaultContentDestination(plugin.app.vault,catalog);
     let file=plugin.app.vault.getAbstractFileByPath(catalog);
     if(!file){const model=await loadData(plugin,path);const text=catalogText(model.rows,path,model.total||'');file=await plugin.app.vault.create(catalog,text);}
+    else await normalizeCatalog(plugin.app.vault, file);
     await plugin.app.workspace.getLeaf(false).openFile(file);
     return file;
   }
@@ -20294,6 +20359,7 @@ const VRNoteMix = (() => {
   }
 
   function install(plugin) {
+    installPureCatalogs(plugin);
     plugin.addCommand({id: 'data-mix', name: 'Data Mix：创建总目录分类与排序（文件夹）', callback: () => {
       const file = plugin.app.workspace?.getActiveFile?.();
       void openDataCatalog(plugin, Array.isArray(file?.children) ? file.path : (file?.parent?.path || ''));
@@ -20355,22 +20421,26 @@ const VRNoteMix = (() => {
     };
     modal.open();return modal;
   }
-  const attachedViews=new WeakSet();
   function installNoteActions(plugin) {
+    const attachedViews=new WeakSet();
     const attach=view=>{
       if(!view||attachedViews.has(view)||typeof view.addAction!=='function'||view.getViewType?.()!=='markdown')return;
       attachedViews.add(view);
-      view.addAction('paperclip','插入附件',()=>void VRBatchAttachments.openPicker(plugin,view,view.editor));
+      const actions=[
+        view.addAction('paperclip','插入附件',()=>void VRBatchAttachments.openPicker(plugin,view,view.editor)),
+        view.addAction('list-tree','生成或编辑 Table Mix',()=>openTable(plugin,view.file||plugin.app.workspace?.getActiveFile?.())),
+        view.addAction('zoom-in','页面缩放',()=>{
+          const current=!!plugin.data.v606Options?.pageZoom;(plugin.data.v606Options||={}).pageZoom=!current;
+          void plugin.persistTransport().then(()=>plugin._vr73Zoom?.setEnabled(!current)).catch(notify);
+          new Notice(!current?'已启用笔记页面双指放缩':'已关闭笔记页面双指放缩',4000);
+        }),
+        view.addAction('settings','一般设置',()=>openGeneralSettings(plugin)),
+      ];
+      // The Markdown view can outlive the plugin when it is disabled or updated.
+      plugin.register(()=>actions.forEach(action=>action.remove()));
       if(view.containerEl?.addEventListener){
         plugin.registerDomEvent(view.containerEl,'contextmenu',event=>VRBatchAttachments.openEmbeddedImageMenu(plugin,event,view),true);
       }
-      view.addAction('list-tree','生成或编辑 Table Mix',()=>openTable(plugin,view.file||plugin.app.workspace?.getActiveFile?.()));
-      view.addAction('zoom-in','页面缩放',()=>{
-        const current=!!plugin.data.v606Options?.pageZoom;(plugin.data.v606Options||={}).pageZoom=!current;
-        void plugin.persistTransport().then(()=>plugin._vr73Zoom?.setEnabled(!current)).catch(notify);
-        new Notice(!current?'已启用笔记页面双指放缩':'已关闭笔记页面双指放缩',4000);
-      });
-      view.addAction('settings','一般设置',()=>openGeneralSettings(plugin));
     };
     const workspace=plugin.app.workspace;
     workspace?.iterateAllLeaves?.(leaf=>attach(leaf.view));
@@ -20386,7 +20456,7 @@ const VRNoteMix = (() => {
   Panel.prototype.render = function(...args) { return render.apply(this,args); };
 
   return {frontmatter, setProperties, categoryParts, validOrder, dataRows, assignCategories, moveRows, dropRows,
-    catalogText, outline, outlineText, commit, loadData, openData, openDataCatalog, openTable, renderTable, renderDataCatalog, install, installNoteActions, openGeneralSettings, MixModal, placeInCategory};
+    catalogText, pureCatalogText, normalizeCatalog, withCatalogCleanupPaused, installPureCatalogs, outline, outlineText, commit, loadData, openData, openDataCatalog, openTable, renderTable, renderDataCatalog, install, installNoteActions, openGeneralSettings, MixModal, placeInCategory};
 })();
 
 
@@ -20431,9 +20501,13 @@ const VRBatchAttachments = (() => {
     }
     throw Error('无法为重名附件生成可用文件名');
   }
-  async function copyAndInsert(app,editor,sourcePath,files){
+  async function copyAndInsert(app,editor,sourcePath,files,isCurrent=()=>true){
     if(!editor||typeof editor.getCursor!=='function'||typeof editor.replaceRange!=='function')throw Error('请先打开一篇可编辑的笔记');
     const folder=attachmentFolderForNote(sourcePath);
+    const sourceFile=app.vault.getAbstractFileByPath(sourcePath);
+    if(sourceFile && VRNoteMix.pureCatalogText(await app.vault.read(sourceFile),sourcePath)!==null)
+      throw Error('总目录仅用于分类和笔记索引，请在所属笔记中插入附件');
+    if(!isCurrent())throw Error('笔记已切换，请回到原笔记后插入附件');
     const chosen=Array.from(files||[]);if(!chosen.length)return {inserted:[],failed:[]};
     const cursor=editor.getCursor(),vault=app.vault,inserted=[],failed=[];
     await VR761Vault.folders(vault,folder);
@@ -20446,7 +20520,19 @@ const VRBatchAttachments = (() => {
         inserted.push({file:saved,path,link:attachmentLink(app,saved,sourcePath)});
       }catch(error){failed.push({name:file?.name||'未知文件',error:String(error?.message||error)});}
     }
-    if(inserted.length)editor.replaceRange(inserted.map(x=>x.link).join('\n'),cursor);
+    if(inserted.length){
+      const links=inserted.map(x=>x.link).join('\n');
+      if(isCurrent())editor.replaceRange(links,cursor);
+      else {
+        // The picker and file reads can finish after the original view changes notes.
+        const source=vault.getAbstractFileByPath(sourcePath);
+        if(!source)throw Error('原笔记已移动或删除，附件已保存在 '+folder);
+        await vault.process(source,current=>{
+          if(VRNoteMix.pureCatalogText(current,sourcePath)!==null)throw Error('原笔记已变为总目录，附件已保存在 '+folder);
+          return current+(current.endsWith('\n')?'':'\n')+links+'\n';
+        });
+      }
+    }
     return {inserted,failed};
   }
   function imagesInFolder(app,folder) {
@@ -20623,7 +20709,7 @@ const VRBatchAttachments = (() => {
     const input=doc.createElement('input');input.type='file';input.multiple=true;input.setAttribute('aria-label','选择要插入的一个或多个附件');
     input.style.position='fixed';input.style.left='-10000px';input.style.width='1px';input.style.height='1px';(doc.body||view.containerEl).appendChild(input);
     const cleanup=()=>input.remove();
-    input.addEventListener('change',async()=>{const files=Array.from(input.files||[]);cleanup();if(!files.length)return;try{const result=await copyAndInsert(plugin.app,editor,sourcePath,files);const count=result.inserted.length;if(result.failed.length)new Notice('已插入 '+count+' 个附件；'+result.failed.length+' 个失败：'+result.failed.map(x=>x.name+'（'+x.error+'）').join('；'),10000);else new Notice('已插入 '+count+' 个附件',5000);}catch(error){new Notice('插入附件失败：'+String(error?.message||error),8000);}}, {once:true});
+    input.addEventListener('change',async()=>{const files=Array.from(input.files||[]);cleanup();if(!files.length)return;try{const result=await copyAndInsert(plugin.app,editor,sourcePath,files,()=>view.file?.path===sourcePath&&view.editor===editor);const count=result.inserted.length;if(result.failed.length)new Notice('已插入 '+count+' 个附件；'+result.failed.length+' 个失败：'+result.failed.map(x=>x.name+'（'+x.error+'）').join('；'),10000);else new Notice('已插入 '+count+' 个附件',5000);}catch(error){new Notice('插入附件失败：'+String(error?.message||error),8000);}}, {once:true});
     input.addEventListener('cancel',cleanup,{once:true});input.click();
   }
   return {openPicker,copyAndInsert,attachmentLink,attachmentFolderForNote,isImageFile,imagesInFolder,isAttachmentFolder,addFileMenuItems,openEmbeddedImageMenu,saveImages,saveImagesAndroid,shareImagesWeb,resolveEmbeddedImage};
