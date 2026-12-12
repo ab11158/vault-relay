@@ -1234,5 +1234,15 @@
   .vr-note-mix-compact .vr-note-mix-category-actions button,.vr-note-mix-compact .vr-note-mix-detail-toggle,.vr-note-mix-compact .vr-note-mix-drag { min-height:40px; }
 }
 
+/* Give Data Mix notes a little extra indent relative to their category. */
+.vr-note-mix-compact [data-note-mix-kind="note"] { padding-inline-start:min(calc(var(--note-mix-level,0) * 6px), 18px); }
+.vr-note-mix-compact .vr-note-mix-field select { flex:1 1 160px; min-width:0; max-width:100%; }
+@media (max-width:700px) {
+  .vr-note-mix-compact [data-note-mix-kind="note"] > .vr-note-mix-row-head,
+  .vr-note-mix-compact [data-note-mix-kind="note"] .vr-note-mix-title-group { flex-wrap:nowrap; }
+  .vr-note-mix-compact [data-note-mix-kind="note"] .vr-note-mix-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .vr-note-mix-compact [data-note-mix-kind="note"] :is(.vr-note-mix-detail-toggle,.vr-note-mix-drag) { flex-shrink:0; white-space:nowrap; }
+}
+
 /* In Live Preview, leave room for Obsidian's own code-block edit icon. */
 .cm-embed-block .vr-note-mix-data-catalog > .vr-note-mix-toc-header { padding-inline-end:38px; }

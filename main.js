@@ -2179,7 +2179,7 @@ function createUnifiedPanel() {
       part("插件特色",["通过百度网盘网页或 App 传输增量 ZIP，省去自建同步服务器的费用，无需申请百度网盘 API 或开通百度网盘会员。","全部功能免费使用。爱发电赞助完全自愿，不影响功能、更新或问题反馈。","支持多端增量同步、知识库比对和隐私笔记定向开放。"],[]);
       part("一、升级与安全规则",["升级时保留本机 data.json，其中有群组、设备身份、隐私设置和同步记录。","上传前预览，接收后审核。接收状态随下一份增量 ZIP 的同步清单回传。清单区分已校验、已确认处理和按规则忽略，回收本机发送包仍需核对凭据。","outbox 为封装工作区，outgoing 保存传输成品，inbox 归集接收原件；内部版本保存在 internal/core。"],[]);
       part("二、百度设置：只填短路径，两种目录入口",["上传和下载目录填写 /示例目录/共享区 这样的短路径，内部只补齐一次 /_pcs_.workspace。不要把 Windows 盘路径填到网盘目录框。", "上传入口使用百度 /disk/main，下载入口使用 /disk/synchronization。上传与下载目录独立按群组保存；输入框编辑不会立即保存，只读取已保存的当前目录配置。", "云端清单与自动下载尚未接入，仍需在网盘选择文件。浏览器电脑版由用户设置，插件不能强制切换网页模式。Windows 自动运输另使用已配置的本地同步目录。", "圈③按网盘里的实际目录名称填写，例如 /00Obsidian/VaultRelay-Transfer/test3。发送端先保存圈②上传和圈③下载目录，再生成首包。接收端可选取首包加入群组，校验通过后从包中带入圈③目录，并补填本机该群组尚未设置的圈②上传目录。"],[]);
-      part("Data Mix · 总目录页面分类与排序",["从文件列表右键或长按文件夹、笔记，选择「打开总目录分类与排序」。总目录.md 中笔记链接与分类顺序编辑器并排显示；窄屏上下排列。", "点链接只打开笔记；独立勾选按钮用于选择；方向按钮用于移动。触屏拖动必须从 ⠿ 专用柄长按约半秒后开始，其他位置滑动仍用于页面滚动。", "分类用 / 分隔层级，顺序支持小数。保存会更新笔记的「分类」「顺序」属性和总目录。上下移动和拖动后按 1 递增重新编号；手工小数可用「按属性顺序排列」。其他属性与注释保留。"],[]);
+      part("Data Mix · 总目录页面分类与排序",["从文件列表右键或长按文件夹、笔记，选择「打开总目录分类与排序」。总目录.md 中笔记链接与分类顺序编辑器并排显示；窄屏上下排列。", "点链接只打开笔记；独立勾选按钮用于选择；方向按钮用于移动。触屏可长按标题或 ⠿ 拖动柄约半秒后拖动，拖到列表可见区域上下边缘会自动滚动。", "在详情中的分类下拉框选择已有分类。新分类用分类按钮添加，顺序支持小数。保存会更新笔记的「分类」「顺序」属性和总目录。上下移动和拖动后按 1 递增重新编号；手工小数可用「按属性顺序排列」。其他属性与注释保留。"],[]);
       part("Table Mix · 笔记页面目录与大纲",["打开 Markdown 笔记后，目录与编辑控件就在页面顶部目录旁。保存会在笔记属性后插入或更新 table-mix 目录块。", "点标题链接只跳转。方向按钮调整标题顺序或层级；触屏拖动需在 ⠿ 专用柄长按约半秒再拖。移动标题会带上所属正文和子标题。展开详情可编辑标题和正文。", "保存、取消和刷新都在页面内。目录块实时显示正文中的标题。保存时核对原文变化；写入失败会尝试恢复，并提示无法自动恢复的文件。"],[]);
       part("三、第一步：生成与上传 ZIP",["扫描自动选择安全新增和修改；本机已删除候选单独确认发布删除版本。","本轮正文和同步清单封装成增量 ZIP，保存在 outgoing。核验传输包、版本副本及账本后，清理对应的 outbox 工作文件。","生成或本地排队不代表已上传云端。待回传的接收状态保存在本机，随下一份增量 ZIP 发送。"],[]);
       part("四、第二步：从同步空间下载原件",["从百度网盘网页或 App 下载。在系统「设置 → App → Safari 浏览器 → 下载 → 其他」选择当前知识库中的 VaultRelay-Transfer/Dbox。旧版系统可从「设置 → Safari 浏览器」进入。 如果无法选择 Dbox，可用「文件」在下载后移动原 ZIP。","如果 iPhone／iPad 的百度网盘 App 未显示同步空间，发送端可用微信等发送原 ZIP。接收端用「保存到‘文件’」保存到当前库的 Dbox 后点刷新，也可用「查看下载的文件 → 添加外部 ZIP」选取。未加入群组时可选中一份普通增量 ZIP，确认加入包所属群组后继续审核导入。","下载或手动接收的原件归集到 inbox，整包及内层内容校验后登记接收状态。笔记仍须审核确认导入。","校验工作副本位于 internal/staging，正式版本位于 internal/core；正式笔记仍需审核确认。"],[]);
@@ -19759,7 +19759,9 @@ const VRNoteMix = (() => {
       this.modalEl.addClass('vr-note-mix-modal');
       await this.load();
     }
+    onClose() { this.cancelDrag?.(); }
     async load() {
+      this.cancelDrag?.();
       this.loading = true;
       this.contentEl.empty();
       element(this.contentEl, 'p', '正在读取笔记…');
@@ -19859,10 +19861,14 @@ const VRNoteMix = (() => {
       }
       this.changed(); this.renderList();
     }
-    field(parent, label, value, update, type = 'text') {
+    field(parent, label, value, update, type = 'text', choices = null) {
       const line = element(parent, 'label', undefined, 'vr-note-mix-field');
       element(line, 'span', label);
-      const input = element(line, 'input'); input.type = type; input.value = String(value ?? '');
+      const input = element(line, choices ? 'select' : 'input');
+      if (choices) {
+        for (const [key, name] of choices) element(input, 'option', name).value = key;
+      } else input.type = type;
+      input.value = String(value ?? '');
       input.setAttribute('aria-label', label);
       if (type === 'number') input.step = 'any';
       input.addEventListener('change', () => {
@@ -19915,6 +19921,20 @@ const VRNoteMix = (() => {
       this.cancelDrag?.();
       this.list.empty();
       const dataMode = this.kind === 'data';
+      const categoryChoices = new Map();
+      if (dataMode) {
+        const parents = [];
+        for (const row of this.rows) {
+          if (row.kind !== 'category') continue;
+          while (parents.length >= row.level) parents.pop();
+          if (row.uncategorized) categoryChoices.set('', '未分类');
+          else {
+            parents.push(row.title);
+            const path = parents.join('/');
+            categoryChoices.set(path, path);
+          }
+        }
+      }
       const visible = this.visibleRows();
       element(this.list, 'p', '共 ' + this.rows.length + ' 项 · 已勾选 ' + this.selected.size + ' 项', 'vr-note-mix-status');
       if (!visible.length) element(this.list, 'p', this.kind === 'data' ? '此文件夹没有可分类的 Markdown 笔记。' : '尚未找到标题。请在笔记中添加 # 一级标题、## 二级标题，再点击刷新。');
@@ -19952,6 +19972,7 @@ const VRNoteMix = (() => {
           detailToggle.setAttribute('aria-expanded', 'false');
           detailToggle.setAttribute('aria-label', row.title + '的详细内容与编辑');
         }
+        if (dataMode && row.kind === 'note') title.title = row.title;
         let suppressClick = false;
         title.addEventListener('click', event => {
           if (suppressClick) { event.preventDefault(); event.stopImmediatePropagation?.(); }
@@ -19988,8 +20009,10 @@ const VRNoteMix = (() => {
         const drag = element(top, 'button', '⠿', 'vr-note-mix-drag'); drag.type = 'button';
         drag.setAttribute('aria-label', '按住并拖动 ' + row.title + ' 调整位置');
         if (dataMode && row.uncategorized) drag.hidden = true;
-        let start = null, longPress = null, armed = false, moved = false, dropTarget = null, capture = null;
+        let start = null, longPress = null, armed = false, moved = false, capture = null;
+        let scrollFrame = null, scrollPointer = null, scrollAreas = [];
         const doc = this.list.ownerDocument || globalThis.document;
+        const view = doc?.defaultView;
         const clearDropMarker = () => {
           this.list?.querySelectorAll('.is-drop-target, .is-drop-before, .is-drop-after, .is-drop-inside').forEach(node => {
             node.classList.remove('is-drop-target', 'is-drop-before', 'is-drop-after', 'is-drop-inside');
@@ -19997,7 +20020,9 @@ const VRNoteMix = (() => {
         };
         const clearDrag = () => {
           const pointer = start?.id, owner = capture;
-          clearTimeout(longPress); clearDropMarker(); start = null; armed = false; moved = false; dropTarget = null; capture = null; this.dragging = null;
+          if (scrollFrame !== null) view.cancelAnimationFrame(scrollFrame);
+          scrollFrame = scrollPointer = null; scrollAreas = [];
+          clearTimeout(longPress); clearDropMarker(); start = null; armed = false; moved = false; capture = null; this.dragging = null;
           this.list?.classList?.remove?.('is-dragging');
           if (owner?.hasPointerCapture?.(pointer)) owner.releasePointerCapture(pointer);
           if (this.cancelDrag === clearDrag) this.cancelDrag = null;
@@ -20049,6 +20074,34 @@ const VRNoteMix = (() => {
           if (!target) return;
           target.element.classList.add('is-drop-target', 'is-drop-' + target.placement);
         };
+        const edgeScrollStep = () => {
+          scrollFrame = null;
+          if (!scrollPointer || !this.list.isConnected) return;
+          const {clientX, clientY} = scrollPointer;
+          const viewport = view.visualViewport;
+          const viewportTop = viewport?.offsetTop ?? 0;
+          const viewportBottom = viewportTop + (viewport?.height ?? view.innerHeight);
+          for (const area of scrollAreas) {
+            const max = area.scrollHeight - area.clientHeight;
+            if (max <= 0) continue;
+            const root = area === doc.scrollingElement;
+            const rect = area.getBoundingClientRect();
+            const top = root ? viewportTop : Math.max(viewportTop, rect.top + area.clientTop);
+            const bottom = root ? viewportBottom : Math.min(viewportBottom, rect.top + area.clientTop + area.clientHeight);
+            if (clientY < top || clientY > bottom || (!root && (clientX < rect.left || clientX > rect.right))) continue;
+            const edge = Math.min(54, (bottom - top) / 4);
+            if (edge <= 0) continue;
+            const up = clientY - top, down = bottom - clientY;
+            const delta = up < edge ? -Math.ceil(16 * (1 - up / edge)) : down < edge ? Math.ceil(16 * (1 - down / edge)) : 0;
+            const previous = area.scrollTop;
+            if (!delta || (delta < 0 ? previous <= 0 : previous >= max)) continue;
+            area.scrollTop = Math.max(0, Math.min(max, previous + delta));
+            if (area.scrollTop === previous) continue;
+            showDropMarker(locateDropTarget(scrollPointer));
+            scrollFrame = view.requestAnimationFrame(edgeScrollStep);
+            return;
+          }
+        };
         const beginDrag = event => {
           if (event.button !== undefined && event.button !== 0) return;
           if (row.uncategorized && dataMode) return;
@@ -20069,7 +20122,17 @@ const VRNoteMix = (() => {
             event.preventDefault(); this.dragging = row.id;
             suppressClick = true; this.list.classList?.add('is-dragging');
             if (!this.selected.has(row.id)) { this.selected.clear(); this.selected.add(row.id); }
-            dropTarget = locateDropTarget(event); showDropMarker(dropTarget);
+            showDropMarker(locateDropTarget(event));
+            if (dataMode && view?.requestAnimationFrame) {
+              if (!scrollPointer) {
+                for (let area = this.list; area && area !== doc.scrollingElement; area = area.parentElement) {
+                  if (/^(auto|scroll|overlay)$/.test(view.getComputedStyle(area).overflowY)) scrollAreas.push(area);
+                }
+                if (doc.scrollingElement) scrollAreas.push(doc.scrollingElement);
+              }
+              scrollPointer = {clientX: event.clientX, clientY: event.clientY};
+              if (scrollFrame === null) scrollFrame = view.requestAnimationFrame(edgeScrollStep);
+            }
           }
         };
         const endDrag = event => {
@@ -20096,7 +20159,11 @@ const VRNoteMix = (() => {
         else element(detail, 'summary', '详细内容与编辑');
         if (row.kind === 'note') {
           element(detail, 'p', '修改时间 · ' + new Date(row.mtime).toLocaleString());
-          this.field(detail, '分类', row.category, value => { placeInCategory(this.rows, row, value); this.renderList(); });
+          this.field(detail, '分类', row.category, value => {
+            if (value === row.category || !categoryChoices.has(value)) return;
+            placeInCategory(this.rows, row, value);
+            this.renderList();
+          }, 'text', categoryChoices);
           this.field(detail, '顺序', row.order, value => { row.order = validOrder(value); }, 'number');
           action(detail, '打开笔记', () => this.app.workspace.getLeaf(false).openFile(this.app.vault.getAbstractFileByPath(row.path)));
         } else {

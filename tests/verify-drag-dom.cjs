@@ -52,6 +52,47 @@ async function drag(page, fromId, toId, {title=false,where='before',touch=false,
   if (marked) assert.equal(await page.locator('.is-drop-target > .vr-note-mix-row-head').evaluate(el=>getComputedStyle(el,'::after').height),'3px','visible insertion line');await page.mouse.up();return marked;
 }
 const noteState=page=>page.evaluate(()=>currentModal.rows.filter(r=>r.kind==='note').map(r=>[r.title,r.category,r.order]));
+async function verifyEdgeScroll(page,touch){
+ const extra = Array.from({length:34},(_,i)=>['Folder/长列表-'+i+'.md','---\n"分类": "分类2"\n"顺序": '+(i+10)+'\n---\n# 测试笔记\n']);
+ await page.evaluate(async notes=>{
+   const content=currentModal.contentEl;
+   Object.assign(content.style,{height:'550px',overflowY:'auto'});
+   for(const [path,text] of notes) texts.set(path,text);
+   await currentModal.load();
+ },extra);
+ const content=page.locator('.modal-content');
+ const getScroll=()=>content.evaluate(el=>el.scrollTop);
+ const scrollBox=await content.boundingBox();
+ const source=await row(page,'Folder/A.md').locator('.vr-note-mix-title').boundingBox();
+ const from={x:source.x+source.width/2,y:source.y+source.height/2};
+ const bottom={x:from.x,y:scrollBox.y+scrollBox.height-4};
+ const top={x:from.x,y:scrollBox.y+4};
+ const cdp=touch?await page.context().newCDPSession(page):null;
+ const touchEvent=(type,point)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:point?[point]:[]});
+ const move=point=>touch?touchEvent('touchMove',point):page.mouse.move(point.x,point.y);
+ if(touch){await touchEvent('touchStart',from);await page.waitForTimeout(480);}
+ else {await page.mouse.move(from.x,from.y);await page.mouse.down();}
+ await move(bottom);
+ await page.waitForFunction(()=>currentModal.contentEl.scrollTop>250);
+ const marker=page.locator('.is-drop-target');
+ const firstTarget=await marker.getAttribute('data-note-mix-id');
+ await page.waitForFunction(id=>{
+   const target=currentModal.list.querySelector('.is-drop-target');
+   return target?.dataset.noteMixId.startsWith('Folder/长列表-')&&target.dataset.noteMixId!==id;
+ },firstTarget);
+ const beforeUp=await getScroll();
+ await move(top);
+ await page.waitForFunction(previous=>currentModal.contentEl.scrollTop<previous-40,beforeUp);
+ await move(bottom);
+ await page.waitForFunction(previous=>currentModal.contentEl.scrollTop>previous+60,beforeUp);
+ await marker.waitFor();
+ if(touch){await touchEvent('touchEnd');await cdp.detach();} else await page.mouse.up();
+ assert.equal((await noteState(page)).find(r=>r[0]==='A')[1],'分类2','edge scrolling ends in the new category');
+ assert.equal(await marker.count(),0);
+ const stopped=await getScroll();
+ await page.waitForTimeout(140);
+ assert.equal(await getScroll(),stopped,'auto-scroll stops on drop');
+}
 (async()=>{
  const edge=process.env.VAULT_RELAY_BROWSER || (process.platform==='win32' && fs.existsSync('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' : undefined);
  const browser=await chromium.launch({headless:true,...(edge?{executablePath:edge}:{})});
@@ -117,7 +158,11 @@ const noteState=page=>page.evaluate(()=>currentModal.rows.filter(r=>r.kind==='no
    assert.equal(await toggle.evaluate(el=>el.previousElementSibling?.textContent),'A','detail control follows title');
    await toggle.click();
    assert.equal(await toggle.getAttribute('aria-expanded'),'true');
-   assert(await note.getByLabel('分类',{exact:true}).isVisible());
+   const category = note.getByLabel('分类',{exact:true});
+   assert(await category.isVisible());
+   assert.equal(await category.evaluate(el=>el.tagName),'SELECT');
+   assert.deepEqual(await category.locator('option').allTextContents(),['分类1','分类2','未分类']);
+   assert.equal(await category.inputValue(),'分类2');
    assert.equal(await page.getByRole('button',{name:/左移|右移|^[←→]/}).count(),0,'detail has no horizontal actions');
    await toggle.click();
    assert.equal(await toggle.getAttribute('aria-expanded'),'false');
@@ -166,9 +211,48 @@ const noteState=page=>page.evaluate(()=>currentModal.rows.filter(r=>r.kind==='no
    await page.getByRole('button',{name:'取消增加',exact:true}).click();
    assert.equal(await page.evaluate(()=>currentModal.rows.some(r=>r.title==='取消样本')),false);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'child controls fit narrow screen');
+   await page.goto('about:blank');
+   await setup(page);
+   const detailsA = row(page,'Folder/A.md').getByRole('button',{name:'A的详细内容与编辑'});
+   await page.getByLabel('新分类标题',{exact:true}).fill('新分类/子分类');
+   await page.getByRole('button',{name:'添加分类',exact:true}).click();
+   const indent = () => row(page,'Folder/A.md').evaluate(el=>parseFloat(getComputedStyle(el).paddingInlineStart));
+   const initialIndent = await indent();
+   assert(initialIndent > 0,'notes under top-level categories have additional indentation');
+   await detailsA.click();
+   const select = row(page,'Folder/A.md').getByLabel('分类',{exact:true});
+   assert.equal(await select.locator('option').filter({hasText:'新分类/子分类'}).count(),1);
+   await select.selectOption('新分类/子分类');
+   assert(await indent() > initialIndent, 'notes under subcategories indent further');
+   await detailsA.click();
+   assert.equal(await select.inputValue(),'新分类/子分类');
+   await select.selectOption('');
+   await detailsA.click();
+   assert.equal(await select.inputValue(),'');
+   await select.selectOption('新分类/子分类');
+   await page.getByRole('button',{name:'保存',exact:true}).click();
+   await page.waitForFunction(()=>currentModal.status.textContent.startsWith('已保存 ·'));
+   assert.deepEqual((await noteState(page)).find(r=>r[0]==='A'),['A','新分类/子分类',1], 'dropdown saves category without renumbering');
+   if (width < 700) {
+    const longTitle = '这是一篇需要单行省略显示的笔记标题'.repeat(8);
+    await page.evaluate(title=>{currentModal.rows.find(r=>r.id==='Folder/A.md').title=title;currentModal.renderList();},longTitle);
+    const noteRow = row(page,'Folder/A.md');
+    const title = noteRow.locator('.vr-note-mix-title');
+    const layout = await title.evaluate(el=>{
+      const style=getComputedStyle(el), r=el.getBoundingClientRect();
+      const edit=el.nextElementSibling.getBoundingClientRect(), head=el.closest('.vr-note-mix-row-head');
+      return {nowrap:style.whiteSpace, ellipsis:style.textOverflow, clips:el.scrollWidth>el.clientWidth,
+        sameLine:Math.abs((r.top+r.bottom)-(edit.top+edit.bottom))<2, rowFits:head.scrollWidth<=head.clientWidth};
+    });
+    assert.deepEqual(layout,{nowrap:'nowrap',ellipsis:'ellipsis',clips:true,sameLine:true,rowFits:true});
+    assert.equal(await title.getAttribute('title'),longTitle);
+   }
+   await page.goto('about:blank');
+   await setup(page);
+   await verifyEdgeScroll(page,touch);
    assert.deepEqual(errors,[]);
    if (process.env.VAULT_RELAY_TEST_EVIDENCE) await page.screenshot({path:path.join(process.env.VAULT_RELAY_TEST_EVIDENCE,name+'-drag-regression.png'),fullPage:true});
-   console.log('PASS '+name+' production DOM: selected title/multi-select drag, cross-category/empty/uncategorized, save/reload, click/scroll, category preservation, properties, Shift');await page.close();
+   console.log('PASS '+name+' production DOM: selected title/multi-select drag, cross-category/empty/uncategorized, save/reload, click/scroll, category preservation, properties, Shift, category dropdown, indentation, edge scroll');await page.close();
   }
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
