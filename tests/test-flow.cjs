@@ -55,7 +55,7 @@ function load(desktop,ios=false,options={}){
      throw Error('Android does not provide '+name);
    };
    const document=new EventTarget();document.body={querySelectorAll:()=>[],classList:{toggle(){}}};
-   const browser={document,TextDecoder,TextEncoder,URL,Blob,File,btoa,atob,setTimeout,clearTimeout,setInterval,clearInterval,Uint8Array,ArrayBuffer,
+   const browser={navigator:options.navigator,document,TextDecoder,TextEncoder,URL,Blob,File,btoa,atob,setTimeout,clearTimeout,setInterval,clearInterval,Uint8Array,ArrayBuffer,
      MutationObserver:class{observe(){}disconnect(){}},crypto:options.crypto??crypto.webcrypto,console:options.console??console};
    browser.window=browser;browser.self=browser;
    const wrap=runInNewContext('(function(require,module,exports){'+fs.readFileSync(source,'utf8')+'\n})',browser,{filename:'plugin:vault-relay-mix'});

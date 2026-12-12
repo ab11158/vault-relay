@@ -12,8 +12,17 @@ const fixtureYaml = {
 const yamlLibrary = process.env.VAULT_RELAY_TEST_YAML && require(process.env.VAULT_RELAY_TEST_YAML);
 const yaml = yamlLibrary ? {parseYaml: text => yamlLibrary.parse(text), stringifyYaml: value => yamlLibrary.stringify(value)} : fixtureYaml;
 const normalize = value => JSON.parse(JSON.stringify(value));
+const openedMenus=[];
+class TestMenu {
+  constructor(){this.items=[];openedMenus.push(this);}
+  addItem(callback){const item={setTitle(value){this.title=value;return this;},setIcon(value){this.icon=value;return this;},setSection(value){this.section=value;return this;},onClick(fn){this.callback=fn;return this;}};callback(item);this.items.push(item);return this;}
+  static forEvent(event){event.preventDefault();if(!event.testMenu){event.testMenu=new TestMenu();event.testMenu.addItem(item=>item.setTitle('复制图片'));}return event.testMenu;}
+  showAtMouseEvent(event){this.event=event;}
+}
 async function fixture(desktop, ios) {
-  const P = load(desktop, ios, {browser: !desktop, obsidian: yaml});
+  const webShares=[];
+  const navigator={canShare:()=>true,share:options=>{webShares.push(options);return Promise.resolve();}};
+  const P = load(desktop, ios, {browser: !desktop,navigator,obsidian: {...yaml,Menu:TestMenu}});
   const h = await host(P, A, 'Note Mix test');
   const vault = h.p.app.vault, lookup = vault.getAbstractFileByPath;
   vault.getAbstractFileByPath = path => {
@@ -35,8 +44,8 @@ async function fixture(desktop, ios) {
   };
   vault.process = async (file, fn) => h.adapter.write(file.path, fn(await h.adapter.read(file.path)));
   h.p.app.workspace.getLeaf = () => ({openFile: async file => {h.opened = file.path;}});
-  h.p.app.fileManager={getAvailablePathForAttachment:(name)=>'assets/'+name,generateMarkdownLink:(file)=>'[['+file.path+']]'};
-  return {...h, mix: P.__testing.noteMix, attachments:P.__testing.batchAttachments, vault};
+  h.p.app.fileManager={generateMarkdownLink:(file)=>'[['+file.path+']]'};
+  return {...h, mix: P.__testing.noteMix, attachments:P.__testing.batchAttachments, vault,webShares};
 }
 (async () => {
   for (const [name, desktop, ios] of [['Windows', true, false], ['Android', false, false], ['iPad', false, true]]) {
@@ -68,9 +77,36 @@ async function fixture(desktop, ios) {
     ]);
     assert.equal(imported.inserted.length,2,'multiple selected attachments are copied in one operation');
     assert.equal(imported.failed.length,0);
-    assert.match(insertedText,/!\[\[assets\/photo\.png\]\]/,'images are inserted as embeds');
-    assert.match(insertedText,/\[\[assets\/slides\.pdf\]\]/,'non-image attachments are inserted as links');
-    assert.equal((await h.adapter.read('assets/photo.png')).length,3,'attachment bytes are written through the vault');
+    assert.match(insertedText,/!\[\[attachments\/Attachment source\.md\/photo\.png\]\]/,'images are inserted as embeds in the note-specific folder');
+    assert.match(insertedText,/\[\[attachments\/Attachment source\.md\/slides\.pdf\]\]/,'non-image attachments remain links in the note-specific folder');
+    assert.equal((await h.adapter.read('attachments/Attachment source.md/photo.png')).length,3,'attachment bytes are written through the vault');
+    const duplicate=await attachments.copyAndInsert(h.p.app,editor,'Attachment source.md',[{name:'photo.png',arrayBuffer:async()=>new Uint8Array([7,8]).buffer}]);
+    assert.equal(duplicate.inserted[0].path,'attachments/Attachment source.md/photo 1.png','a repeated attachment receives a unique filename');
+    assert.equal(attachments.attachmentFolderForNote('Folder/Nested/Topic.md'),'attachments/Folder/Nested/Topic.md');
+    assert.throws(()=>attachments.attachmentFolderForNote('../Topic.md'),/路径无效/);
+    assert.deepEqual(Array.from(attachments.imagesInFolder(h.p.app,{path:'attachments/Attachment source.md',children:[]}),file=>file.name),['photo 1.png','photo.png']);
+    assert.equal(attachments.imagesInFolder(h.p.app,{path:'attachments/Attachment source.md',children:[]}).some(file=>file.extension==='pdf'),false,'folder save selects only image files');
+    const nativeWrites=[];
+    const nativeFilesystem={writeFile:async options=>nativeWrites.push(options)};
+    const saved=await attachments.saveImagesAndroid(h.p.app,attachments.imagesInFolder(h.p.app,'attachments/Attachment source.md'),nativeFilesystem);
+    assert.equal(saved.saved.length,2);
+    assert.equal(nativeWrites.length,2,'Android writes every image to the public pictures directory');
+    assert.equal(nativeWrites[0].directory,'EXTERNAL_STORAGE');
+    assert.match(nativeWrites[0].path,/^Pictures\/Vault Relay Mix\//);
+    assert.equal(Buffer.from(nativeWrites[0].data,'base64').length,2,'saved images preserve original bytes');
+    let attempts=0;
+    const partial=await attachments.saveImagesAndroid(h.p.app,attachments.imagesInFolder(h.p.app,'attachments/Attachment source.md'),{writeFile:async()=>{if(++attempts===1)throw Error('denied');}});
+    assert.equal(partial.saved.length,1);assert.equal(partial.failed.length,1);
+    await assert.rejects(attachments.saveImagesAndroid(h.p.app,attachments.imagesInFolder(h.p.app,'attachments/Attachment source.md'),{writeFile:async()=>{throw Error('permission denied');}}),/permission denied/);
+    assert.equal(attachments.isImageFile({path:'Folder.png',children:[]}),false);
+    assert.throws(()=>attachments.attachmentFolderForNote('C:/Topic.md'),/路径无效/);
+    if(ios){
+      const sheet=await attachments.shareImagesWeb(h.p.app,attachments.imagesInFolder(h.p.app,'attachments/Attachment source.md'));
+      assert.equal(h.webShares.length,0,'reading bytes does not invoke the iOS share sheet');
+      sheet.contentEl.querySelector('button').click();
+      assert.equal(h.webShares.length,1,'sharing begins synchronously in the explicit button gesture');
+      assert.equal(h.webShares[0].files.length,2);await Promise.resolve();assert(sheet.closed);
+    }
     await h.write('Folder/A.md', original);
     await h.write('Folder/Sub/B.md', '# B\nBody B\n');
     await h.write('Other.md', '# Outside\n');
@@ -172,6 +208,20 @@ async function fixture(desktop, ios) {
     assert.equal(menu[0].title,'打开总目录分类与排序'); assert.equal(menu[0].section,'action');
     let noteMenu=[];h.workspaceEvents.get('file-menu')({addItem(fn){const item={setTitle(value){this.title=value;return this;},setIcon(){return this;},setSection(value){this.section=value;return this;},onClick(fn){this.callback=fn;return this;}};fn(item);noteMenu.push(item);}}, {path:'Folder/A.md',parent:{path:'Folder'}});
     assert.equal(noteMenu[0].title,'打开总目录分类与排序','note context menu also opens its parent folder catalog');
+    const attachmentFolderMenu=[];
+    h.workspaceEvents.get('file-menu')({addItem(fn){const item={setTitle(value){this.title=value;return this;},setIcon(){return this;},setSection(value){this.section=value;return this;},onClick(fn){this.callback=fn;return this;}};fn(item);attachmentFolderMenu.push(item);}}, {path:'attachments/Attachment source.md',children:[]});
+    assert.deepEqual(attachmentFolderMenu.map(item=>item.title),['打开总目录分类与排序','保存所有图片'],'attachment folder menu offers a bulk image save action');
+    const imageMenu=[];
+    h.workspaceEvents.get('file-menu')({addItem(fn){const item={setTitle(value){this.title=value;return this;},setIcon(){return this;},setSection(value){this.section=value;return this;},onClick(fn){this.callback=fn;return this;}};fn(item);imageMenu.push(item);}}, {path:'attachments/Attachment source.md/photo.png',name:'photo.png',extension:'png',parent:{path:'attachments/Attachment source.md'}});
+    assert.equal(imageMenu.at(-1).title,'保存图片','individual image context menu offers single-image save');
+    h.p.app.metadataCache={getFirstLinkpathDest:link=>h.p.app.vault.getAbstractFileByPath('attachments/Attachment source.md/'+link)};
+    const embeddedImage={closest:()=>null,getAttribute:key=>key==='alt'?'photo.png':null};
+    let prevented=false;
+    await attachments.openEmbeddedImageMenu(h.p,{target:{closest:()=>embeddedImage},preventDefault(){prevented=true;},stopPropagation(){}},{containerEl:{contains:target=>target===embeddedImage},file:{path:'Attachment source.md'}});
+    assert(prevented,'embedded image context menu suppresses the browser menu');
+    assert.deepEqual(openedMenus.at(-1).items.map(item=>item.title),['复制图片','保存图片'],'embedded image save preserves existing host actions');
+    attachments.addFileMenuItems(h.p,openedMenus.at(-1),h.p.app.vault.getAbstractFileByPath('attachments/Attachment source.md/photo.png'));
+    assert.equal(openedMenus.at(-1).items.filter(item=>item.title==='保存图片').length,1,'native file-menu and image hooks share one save action');
     mix.installNoteActions(h.p);
     const leafChange=h.workspaceEvents.get('active-leaf-change'),actions=[];
     leafChange({view:{getViewType:()=> 'markdown',addAction:(icon,title,callback)=>actions.push({icon,title,callback})}});

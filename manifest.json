@@ -1,9 +1,9 @@
 {
   "id": "vault-relay-mix",
   "name": "Vault Relay Mix",
-  "version": "9.23.1",
+  "version": "9.24.0",
   "minAppVersion": "1.5.0",
-  "description": "Sync notes and attachments with ZIP packages, review incoming changes, organize folder catalogs and outlines, and insert multiple attachments.",
+  "description": "Sync notes and attachments with reviewed ZIP packages, organize folder catalogs and outlines, and save note images individually or in batches.",
   "author": "Vault Relay",
   "authorUrl": "https://github.com/ab11158",
   "isDesktopOnly": false,

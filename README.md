@@ -6,11 +6,11 @@ Vault Relay is free to use. You can transfer ZIPs through the Baidu Netdisk webs
 
 Data Mix maintains a live folder catalog with categories and subcategories. Organize notes in a compact editor, move selected notes across categories, and use the category dropdown to choose a destination. Drag near the visible list's top or bottom edge to scroll through a long list. Narrow screens keep each note on one line and shorten long titles with an ellipsis. New notes appear under Unclassified.
 
-Table Mix provides a live clickable outline and a heading editor that moves headings with their text and child headings. The note toolbar provides multi-file attachment insertion, Table Mix, page zoom, and General Settings. Settings include device and group details, Baidu transfer folders, and package records.
+Table Mix provides a live clickable outline and a heading editor that moves headings with their text and child headings. The note toolbar provides multi-file attachment insertion, Table Mix, page zoom, and General Settings. Inserted files are organized under `attachments/<note folder>/<note name>.md/`. Image menus save one picture, and attachment folder menus save all pictures recursively. Android writes to `Pictures/Vault Relay Mix` for gallery indexing. iPhone and iPad use the system share sheet, where you choose Save Image. Desktop uses the system save dialog for one image or a destination folder for a batch. Settings include device and group details, Baidu transfer folders, and package records.
 
 ## Installation
 
-In Obsidian, open Settings → Community plugins, browse for **Vault Relay Mix**, and select Install and Enable. To update an existing installation, use Check for updates in Community plugins. For manual installation, extract `main.js`, `manifest.json`, and `styles.css` from the [9.23.1 release](https://github.com/ab11158/vault-relay/releases/tag/9.23.1) into the vault's plugins folder under `vault-relay-mix`. Requires Obsidian 1.5.0 or later. After manually replacing the installation files, reopen Obsidian and confirm the version shown in Community plugins. If you are upgrading from the original `vault-relay-v4` ID, [migrate your existing settings before enabling Vault Relay Mix](USER-GUIDE.md#从旧插件-id-迁移).
+In Obsidian, open Settings → Community plugins, browse for **Vault Relay Mix**, and select Install and Enable. To update an existing installation, use Check for updates in Community plugins. For manual installation, extract `main.js`, `manifest.json`, and `styles.css` from the [9.24.0 release](https://github.com/ab11158/vault-relay/releases/tag/9.24.0) into the vault's plugins folder under `vault-relay-mix`. Requires Obsidian 1.5.0 or later. After manually replacing the installation files, reopen Obsidian and confirm the version shown in Community plugins. If you are upgrading from the original `vault-relay-v4` ID, [migrate your existing settings before enabling Vault Relay Mix](USER-GUIDE.md#从旧插件-id-迁移).
 
 ## Network and file access
 
@@ -20,7 +20,7 @@ In Obsidian, open Settings → Community plugins, browse for **Vault Relay Mix**
 
 ## 中文使用说明
 
-Vault Relay 使用增量 ZIP 在多端传输笔记和附件，并在写入前审核变更、处理冲突或向指定设备开放受限笔记。Data Mix 维护文件夹总目录，支持分类与子分类、跨分类拖动和下拉选择分类，拖到列表边缘会自动滚动。窄屏上一行显示一篇笔记，长标题使用省略号，笔记随分类层级略微缩进。Table Mix 提供可编辑的笔记标题目录，笔记工具栏支持多附件插入、Table Mix、缩放和一般设置。增量包可通过百度网盘网页或 App 传输，也可使用其他方式；无需申请百度 API、开通网盘会员或自建同步服务器。
+Vault Relay 使用增量 ZIP 在多端传输笔记和附件，并在写入前审核变更、处理冲突或向指定设备开放受限笔记。Data Mix 维护文件夹总目录，支持分类与子分类、跨分类拖动和下拉选择分类，拖到列表边缘会自动滚动。窄屏上一行显示一篇笔记，长标题使用省略号，笔记随分类层级略微缩进。Table Mix 提供可编辑的笔记标题目录，笔记工具栏支持多附件插入、Table Mix、缩放和一般设置。附件按 `attachments/笔记所在目录/笔记名.md/` 保存。图片右键或长按可保存单张图片，附件文件夹菜单可保存其中全部图片。安卓保存到 `Pictures/Vault Relay Mix` 并请求图库扫描，iPhone／iPad 通过系统面板选择「存储图像」，电脑端选择保存位置。增量包可通过百度网盘网页或 App 传输，也可使用其他方式；无需申请百度 API、开通网盘会员或自建同步服务器。
 
 - [插件特点、详细使用说明和问答](USER-GUIDE.md)
 - [旧版迁移](USER-GUIDE.md#从旧插件-id-迁移)

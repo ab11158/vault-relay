@@ -20307,6 +20307,7 @@ const VRNoteMix = (() => {
         // Obsidian groups duplicate and other folder actions in this menu section.
         item.setSection?.('action');
       });
+      VRBatchAttachments.addFileMenuItems(plugin,menu,file);
     }));
     if (plugin.registerMarkdownCodeBlockProcessor) {
       plugin.registerMarkdownCodeBlockProcessor('table-mix', async (_source, parent, context) => {
@@ -20360,6 +20361,9 @@ const VRNoteMix = (() => {
       if(!view||attachedViews.has(view)||typeof view.addAction!=='function'||view.getViewType?.()!=='markdown')return;
       attachedViews.add(view);
       view.addAction('paperclip','插入附件',()=>void VRBatchAttachments.openPicker(plugin,view,view.editor));
+      if(view.containerEl?.addEventListener){
+        plugin.registerDomEvent(view.containerEl,'contextmenu',event=>VRBatchAttachments.openEmbeddedImageMenu(plugin,event,view),true);
+      }
       view.addAction('list-tree','生成或编辑 Table Mix',()=>openTable(plugin,view.file||plugin.app.workspace?.getActiveFile?.()));
       view.addAction('zoom-in','页面缩放',()=>{
         const current=!!plugin.data.v606Options?.pageZoom;(plugin.data.v606Options||={}).pageZoom=!current;
@@ -20386,28 +20390,57 @@ const VRNoteMix = (() => {
 })();
 
 
-/* Batch attachment insertion for the active Markdown editor. */
+/* Batch attachment insertion and image saving for Markdown notes. */
 const VRBatchAttachments = (() => {
+  const {Notice}=OBS;
+  const IMAGE_EXTENSIONS = new Set(['png','jpg','jpeg','gif','webp','svg','bmp','avif','heic','tif','tiff']);
+  const IMAGE_MIME_TYPES = {
+    png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', gif:'image/gif',
+    webp:'image/webp', svg:'image/svg+xml', bmp:'image/bmp', avif:'image/avif',
+    heic:'image/heic', tif:'image/tiff', tiff:'image/tiff'
+  };
+
+  function extensionOf(file) {
+    return String(file?.extension || file?.name?.split('.').pop() || file?.path?.split('.').pop() || '').toLowerCase();
+  }
+  function isImageFile(file) { return !!file && !Array.isArray(file.children) && IMAGE_EXTENSIONS.has(extensionOf(file)); }
   function attachmentLink(app,file,sourcePath){
-    const ext=String(file.extension||file.path.split('.').pop()||'').toLowerCase();
+    const ext=extensionOf(file);
     const generated=app.fileManager?.generateMarkdownLink?.(file,sourcePath);
     const link=typeof generated==='string'&&generated?generated:'[['+String(file.path).replace(/\\/g,'/')+']]';
-    const image=['png','jpg','jpeg','gif','webp','svg','bmp','avif','heic','tif','tiff'].includes(ext);
-    return image?(link.startsWith('!')?link:'!'+link):(link.startsWith('!')?link.slice(1):link);
+    return IMAGE_EXTENSIONS.has(ext)?(link.startsWith('!')?link:'!'+link):(link.startsWith('!')?link.slice(1):link);
+  }
+  function attachmentFolderForNote(sourcePath) {
+    const parts=String(sourcePath||'').replace(/\\/g,'/').split('/');
+    if(!sourcePath || (String(sourcePath).startsWith('/') || /^[a-z]:/i.test(String(sourcePath))) || parts.some(part=>!part||part==='.'||part==='..'))
+      throw Error('笔记路径无效，无法创建附件文件夹');
+    const noteName=parts.pop();
+    if(!/\.md$/i.test(noteName))throw Error('当前文件不是 Markdown 笔记');
+    return ['attachments',...parts,noteName].join('/');
+  }
+  async function uniqueAttachmentPath(vault,folder,name) {
+    const safeName=String(name||'').replace(/[\\/\u0000-\u001f]/g,'_').trim();
+    if(!safeName||safeName==='.'||safeName==='..')throw Error('附件文件名无效');
+    const dot=safeName.lastIndexOf('.');
+    const base=dot>0?safeName.slice(0,dot):safeName;
+    const extension=dot>0?safeName.slice(dot):'';
+    for(let index=0;index<10000;index++){
+      const leaf=index===0?safeName:base+' '+index+extension;
+      const path=folder+'/'+leaf;
+      if(!vault.getAbstractFileByPath?.(path)&&!await vault.adapter.exists(path))return path;
+    }
+    throw Error('无法为重名附件生成可用文件名');
   }
   async function copyAndInsert(app,editor,sourcePath,files){
     if(!editor||typeof editor.getCursor!=='function'||typeof editor.replaceRange!=='function')throw Error('请先打开一篇可编辑的笔记');
-    if(!sourcePath)throw Error('无法确定当前笔记路径');
+    const folder=attachmentFolderForNote(sourcePath);
     const chosen=Array.from(files||[]);if(!chosen.length)return {inserted:[],failed:[]};
     const cursor=editor.getCursor(),vault=app.vault,inserted=[],failed=[];
+    await VR761Vault.folders(vault,folder);
     for(const file of chosen){
       try{
         if(!file||typeof file.name!=='string'||typeof file.arrayBuffer!=='function')throw Error('系统未提供可读取的附件');
-        const candidate=app.fileManager?.getAvailablePathForAttachment?.(file.name,sourcePath);
-        const path=await Promise.resolve(candidate);
-        if(typeof path!=='string'||!path||path.startsWith('/')||path.includes('\\')||path.split('/').some(part=>!part||part==='.'||part==='..'))throw Error('无法按当前附件设置确定安全的保存路径');
-        const folder=path.split('/').slice(0,-1).join('/');
-        if(folder&&!await vault.adapter.exists(folder))await Bridge.__testing.ensureVaultFolder(vault.adapter,folder);
+        const path=await uniqueAttachmentPath(vault,folder,file.name);
         const bytes=new Uint8Array(await file.arrayBuffer());
         const saved=await vault.createBinary(path,bytes);
         inserted.push({file:saved,path,link:attachmentLink(app,saved,sourcePath)});
@@ -20416,8 +20449,171 @@ const VRBatchAttachments = (() => {
     if(inserted.length)editor.replaceRange(inserted.map(x=>x.link).join('\n'),cursor);
     return {inserted,failed};
   }
+  function imagesInFolder(app,folder) {
+    const folderPath=typeof folder==='string'?folder:folder?.path;
+    if(!folderPath)return [];
+    const prefix=folderPath.replace(/\/$/,'')+'/';
+    return (app.vault.getFiles?.()||[])
+      .filter(file=>file.path.startsWith(prefix)&&isImageFile(file))
+      .sort((a,b)=>a.path.localeCompare(b.path));
+  }
+  function isAttachmentFolder(folder) {
+    return !!folder?.path&&Array.isArray(folder.children)&&folder.path.startsWith('attachments/');
+  }
+  function imageMimeType(file) { return IMAGE_MIME_TYPES[extensionOf(file)]||'application/octet-stream'; }
+  function imageBytesToBase64(bytes) {
+    if(typeof btoa!=='function')throw Error('当前设备缺少图片分享所需的编码接口');
+    const parts=[];
+    for(let start=0;start<bytes.length;start+=12288){
+      const chunk=bytes.subarray(start,start+12288);let raw='';
+      for(let index=0;index<chunk.length;index++)raw+=String.fromCharCode(chunk[index]);
+      parts.push(btoa(raw));
+    }
+    return parts.join('');
+  }
+  function safeShareName(file) {
+    return String(file.name||file.path.split('/').pop()||'image')
+      .replace(/[\\/\u0000-\u001f]/g,'_').slice(0,180)||'image';
+  }
+  async function saveImagesAndroid(app,files,filesystem) {
+    if(typeof filesystem?.writeFile!=='function')throw Error('当前 Obsidian 缺少系统图片保存接口');
+    const batch=Date.now()+'-'+Math.random().toString(16).slice(2,10),saved=[],failed=[];
+    for(let index=0;index<files.length;index++){
+      const file=files[index];
+      try{
+        const bytes=new Uint8Array(await app.vault.readBinary(file));
+        const path='Pictures/Vault Relay Mix/'+batch+'-'+index+'-'+safeShareName(file);
+        await filesystem.writeFile({directory:'EXTERNAL_STORAGE',path,data:imageBytesToBase64(bytes),recursive:true});
+        saved.push({file,path});
+      }catch(error){failed.push({file,error:String(error?.message||error)});}
+    }
+    if(!saved.length)throw Error(failed.map(item=>safeShareName(item.file)+'（'+item.error+'）').join('；'));
+    new Notice('已保存 '+saved.length+' 张图片到 Pictures/Vault Relay Mix，图库可能稍后显示。'+
+      (failed.length?'另有 '+failed.length+' 张失败：'+failed.map(item=>safeShareName(item.file)+'（'+item.error+'）').join('；'):''),8000);
+    return {saved,failed};
+  }
+  async function shareImagesWeb(app,files) {
+    if(typeof navigator==='undefined'||typeof navigator.share!=='function'||typeof File==='undefined')
+      throw Error('当前 Obsidian 缺少系统图片保存面板接口');
+    const shared=[];
+    for(const file of files){
+      const bytes=await app.vault.readBinary(file);
+      shared.push(new File([bytes],safeShareName(file),{type:imageMimeType(file)}));
+    }
+    if(navigator.canShare&&!navigator.canShare({files:shared}))throw Error('系统无法一次处理这些图片，请分批保存');
+    const modal=new OBS.Modal(app);
+    modal.onOpen=()=>{
+      modal.contentEl.createEl('h2',{text:'保存图片'});
+      modal.contentEl.createEl('p',{text:'已准备 '+shared.length+' 张图片。打开系统面板后选择“存储图像”或相册应用。'});
+      const button=modal.contentEl.createEl('button',{text:'打开系统保存面板'});
+      button.addEventListener('click',()=>{
+        button.disabled=true;
+        // Invoke within the user gesture. Reading vault files here loses activation on iOS.
+        navigator.share({files:shared,title:'保存图片'}).then(()=>modal.close()).catch(error=>{
+          button.disabled=false;
+          if(error?.name!=='AbortError')new Notice('系统保存面板打开失败：'+String(error?.message||error),8000);
+        });
+      });
+    };
+    modal.open();return modal;
+  }
+  async function downloadImages(app,files) {
+    const electron=require('electron'),dialog=electron.remote?.dialog||electron.dialog;
+    const fs=require('node:fs').promises,path=require('node:path');
+    if(!dialog?.showSaveDialog||!dialog?.showOpenDialog)throw Error('当前 Obsidian 缺少系统保存对话框');
+    const saved=[],failed=[];
+    if(files.length===1){
+      const file=files[0],result=await dialog.showSaveDialog({title:'保存图片',defaultPath:safeShareName(file)});
+      if(result.canceled||!result.filePath)return {saved,failed,canceled:true};
+      await fs.writeFile(result.filePath,new Uint8Array(await app.vault.readBinary(file)));
+      saved.push(result.filePath);
+    }else{
+      const result=await dialog.showOpenDialog({title:'选择图片保存文件夹',properties:['openDirectory','createDirectory']});
+      if(result.canceled||!result.filePaths?.[0])return {saved,failed,canceled:true};
+      for(const file of files){
+        try{
+          const name=safeShareName(file),ext=path.extname(name),base=name.slice(0,name.length-ext.length);
+          const bytes=new Uint8Array(await app.vault.readBinary(file));
+          let target;
+          for(let index=0;index<10000;index++){
+            target=path.join(result.filePaths[0],base+(index?' '+index:'')+ext);
+            try{await fs.writeFile(target,bytes,{flag:'wx'});break;}
+            catch(error){if(error?.code!=='EEXIST'||index===9999)throw error;}
+          }
+          saved.push(target);
+        }catch(error){failed.push({file,error:String(error?.message||error)});}
+      }
+    }
+    if(!saved.length)throw Error(failed.map(item=>safeShareName(item.file)+'（'+item.error+'）').join('；'));
+    new Notice('已保存 '+saved.length+' 张图片。'+(failed.length?'另有 '+failed.length+' 张失败：'+failed.map(item=>safeShareName(item.file)+'（'+item.error+'）').join('；'):''),8000);
+    return {saved,failed};
+  }
+  async function saveImages(plugin,files) {
+    const chosen=Array.from(files||[]).filter(isImageFile);
+    if(!chosen.length)throw Error('此位置没有可保存的图片');
+    if(OBS.Platform?.isDesktopApp)return downloadImages(plugin.app,chosen);
+    if(!OBS.Platform?.isIosApp)return saveImagesAndroid(plugin.app,chosen,globalThis.Capacitor?.Plugins?.Filesystem);
+    return shareImagesWeb(plugin.app,chosen);
+  }
+  const savedMenus=new WeakSet(),nativeFileMenus=new WeakSet();
+  function addSaveMenuItem(plugin,menu,title,files) {
+    if(savedMenus.has(menu))return;
+    savedMenus.add(menu);
+    menu.addItem(item=>{
+      item.setTitle(title).setIcon('image');
+      item.setSection?.('action');
+      item.onClick(()=>void saveImages(plugin,typeof files==='function'?files():files).catch(error=>new Notice('图片保存失败：'+String(error?.message||error),8000)));
+    });
+  }
+  function addFileMenuItems(plugin,menu,file) {
+    nativeFileMenus.add(menu);
+    if(isImageFile(file))addSaveMenuItem(plugin,menu,'保存图片',[file]);
+    if(isAttachmentFolder(file))addSaveMenuItem(plugin,menu,'保存所有图片',()=>imagesInFolder(plugin.app,file));
+  }
+  function openEmbeddedImageMenu(plugin,event,view) {
+    const image=event.target?.closest?.('img');
+    if(!image||!view.containerEl?.contains?.(image))return;
+    const file=resolveEmbeddedImage(plugin.app,image,view.file?.path||'');
+    if(!file||!isImageFile(file)||typeof OBS.Menu!=='function')return;
+    // Reuse the host's event menu so image and file actions remain available.
+    if(typeof OBS.Menu.forEvent==='function'){
+      const menu=OBS.Menu.forEvent(event);
+      addSaveMenuItem(plugin,menu,'保存图片',[file]);
+      return Promise.resolve().then(()=>{
+        if(!nativeFileMenus.has(menu))plugin.app.workspace.handleLinkContextMenu?.(menu,file.path,view.file?.path||'');
+      });
+    }
+    event.preventDefault();
+    const menu=new OBS.Menu(plugin.app);
+    plugin.app.workspace.handleLinkContextMenu?.(menu,file.path,view.file?.path||'');
+    addSaveMenuItem(plugin,menu,'保存图片',[file]);
+    menu.showAtMouseEvent(event);
+  }
+  function cleanLinkpath(value) {
+    let link=String(value||'').trim();
+    try{link=decodeURIComponent(link);}catch(_){}
+    return link.replace(/^!?\[\[/,'').replace(/\]\]$/,'').split('|')[0].split('#')[0].trim();
+  }
+  function resolveEmbeddedImage(app,image,sourcePath) {
+    const anchor=image.closest?.('a');
+    const candidates=[image.getAttribute?.('data-href'),anchor?.getAttribute?.('data-href'),anchor?.getAttribute?.('href'),image.getAttribute?.('alt')];
+    for(const candidate of candidates){
+      const link=cleanLinkpath(candidate);
+      if(!link||/^[a-z]+:\/\//i.test(link))continue;
+      const found=app.metadataCache?.getFirstLinkpathDest?.(link,sourcePath);
+      if(found&&isImageFile(found))return found;
+    }
+    const source=String(image.currentSrc||image.getAttribute?.('src')||image.src||'').split(/[?#]/)[0];
+    if(!source)return null;
+    return (app.vault.getFiles?.()||[]).find(file=>isImageFile(file)&&
+      String(app.vault.getResourcePath?.(file)||'').split(/[?#]/)[0]===source)||null;
+  }
   async function openPicker(plugin,view,editor){
     if(!view||!editor)view=plugin.app.workspace?.getActiveViewOfType?.(OBS.MarkdownView)||view;
+    if(view?.getMode?.()==='preview'&&view.leaf?.setViewState){
+      await view.leaf.setViewState({type:'markdown',state:{...view.getState(),mode:'source'}});
+      editor=view.editor;
+    }
     editor=editor||view?.editor;
     if(!view||!editor){new Notice('请先打开一篇可编辑的笔记',5000);return;}
     const sourcePath=view.file?.path||plugin.app.workspace?.getActiveFile?.()?.path;
@@ -20430,8 +20626,7 @@ const VRBatchAttachments = (() => {
     input.addEventListener('change',async()=>{const files=Array.from(input.files||[]);cleanup();if(!files.length)return;try{const result=await copyAndInsert(plugin.app,editor,sourcePath,files);const count=result.inserted.length;if(result.failed.length)new Notice('已插入 '+count+' 个附件；'+result.failed.length+' 个失败：'+result.failed.map(x=>x.name+'（'+x.error+'）').join('；'),10000);else new Notice('已插入 '+count+' 个附件',5000);}catch(error){new Notice('插入附件失败：'+String(error?.message||error),8000);}}, {once:true});
     input.addEventListener('cancel',cleanup,{once:true});input.click();
   }
-  return {openPicker,copyAndInsert,attachmentLink};
+  return {openPicker,copyAndInsert,attachmentLink,attachmentFolderForNote,isImageFile,imagesInFolder,isAttachmentFolder,addFileMenuItems,openEmbeddedImageMenu,saveImages,saveImagesAndroid,shareImagesWeb,resolveEmbeddedImage};
 })();
-
 module.exports.__testing.noteMix = VRNoteMix;
 module.exports.__testing.batchAttachments = VRBatchAttachments;
