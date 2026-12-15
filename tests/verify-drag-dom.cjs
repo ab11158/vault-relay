@@ -95,6 +95,60 @@ async function verifyEdgeScroll(page,touch){
  await page.waitForTimeout(140);
  assert.equal(await getScroll(),stopped,'auto-scroll stops on drop');
 }
+async function verifyScrollAndPresentation(page,touch) {
+ await page.evaluate(async()=>{
+   for(let i=0;i<100;i++)texts.set('Folder/性能-'+i+'.md','---\n"分类": "分类2"\n"顺序": '+(i+10)+'\n---\n# 测试\n');
+   await currentModal.load();
+   Object.assign(currentModal.contentEl.style,{height:'550px',overflowY:'auto'});
+   window.originalRow=currentModal.renderedCards.get('Folder/A.md');
+ });
+ assert.equal(await page.locator('.vr-note-mix-detail select').count(),0,'collapsed details allocate no category options');
+ await row(page,'Folder/A.md').locator('.vr-note-mix-pick').click();
+ assert(await page.evaluate(()=>originalRow===currentModal.renderedCards.get('Folder/A.md')),'selection preserves existing row DOM');
+ if(touch){
+   const title=await row(page,'Folder/A.md').locator('.vr-note-mix-title').boundingBox();
+   const cdp=await page.context().newCDPSession(page);
+   const point={x:title.x+title.width/2,y:title.y+title.height/2};
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+   for(let step=1;step<=8;step++){
+     await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:point.x,y:point.y-step*12}]});
+     await page.waitForTimeout(20);
+   }
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
+   await page.waitForFunction(()=>currentModal.contentEl.scrollTop>25);
+ }
+ assert(await page.evaluate(()=>{
+   const modal=currentModal;
+   modal.selected=new Set(['Folder/性能-80.md','Folder/性能-81.md']);
+   modal.move('down');
+   let first=[...modal.renderedCards].find(([id])=>modal.selected.has(id))[1];
+   let bounds=modal.scrollBounds(modal.contentEl),rect=first.firstElementChild.getBoundingClientRect();
+   return rect.top>=bounds.top&&rect.bottom<=bounds.bottom;
+ }),'first selected row stays below the sticky toolbar after movement');
+ await page.evaluate(async()=>{
+   const mix=module.exports.__testing.noteMix;
+   const host=document.body.createEl('div');host.innerHTML='<div class="inline-title">总目录</div><div class="metadata-container">属性</div>';
+   window.presentationActions=[];window.presentationCleanup=[];window.presentationEvents=new Map();
+   let mode='source';
+   const file={path:'Folder/总目录.md',name:'总目录.md',extension:'md'};
+   texts.set(file.path,mix.catalogText(currentModal.rows,'Folder',''));
+   window.catalogBefore=texts.get(file.path);
+   const view={containerEl:host,file,getViewType:()=> 'markdown',getMode:()=>mode,getState:()=>({file:file.path,mode}),
+     leaf:{setViewState:async state=>{mode=state.state.mode;}},addAction(icon,title,callback){
+       const button=host.createEl('button',{text:title});button.onclick=callback;presentationActions.push(button);return button;
+     }};
+   plugin.register=fn=>presentationCleanup.push(fn);plugin.registerEvent=()=>{};plugin.registerDomEvent=()=>{};
+   plugin.app.workspace.iterateAllLeaves=fn=>fn({view});plugin.app.workspace.on=(name,fn)=>presentationEvents.set(name,fn);
+   mix.installNoteActions(plugin);window.presentationView=view;
+ });
+ await page.waitForFunction(()=>presentationView.getMode()==='preview');
+ assert.equal(await page.locator('.vr-managed-catalog .inline-title').isVisible(),false,'managed catalog hides duplicate inline title');
+ assert.equal(await page.locator('.vr-note-properties-hidden .metadata-container').isVisible(),false,'note properties default to hidden');
+ await page.getByRole('button',{name:'显示或隐藏笔记属性',exact:true}).click();
+ assert(await page.locator('.metadata-container').isVisible(),'toolbar restores note properties');
+ assert(await page.evaluate(()=>texts.get('Folder/总目录.md')===catalogBefore),'presentation never modifies catalog data');
+ await page.evaluate(()=>{presentationCleanup.forEach(fn=>fn());presentationView.containerEl.remove();});
+}
 (async()=>{
  const edge=process.env.VAULT_RELAY_BROWSER || (process.platform==='win32' && fs.existsSync('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' : undefined);
  const browser=await chromium.launch({headless:true,...(edge?{executablePath:edge}:{})});
@@ -290,6 +344,8 @@ async function verifyEdgeScroll(page,touch){
    await page.goto('about:blank');
    await setup(page);
    await verifyEdgeScroll(page,touch);
+   await page.goto('about:blank');await setup(page);
+   await verifyScrollAndPresentation(page,touch);
    assert.deepEqual(errors,[]);
    if (process.env.VAULT_RELAY_TEST_EVIDENCE) await page.screenshot({path:path.join(process.env.VAULT_RELAY_TEST_EVIDENCE,name+'-drag-regression.png'),fullPage:true});
    console.log('PASS '+name+' production DOM: selected title/multi-select drag, cross-category/empty/uncategorized, save/reload, click/scroll, category preservation, properties, Shift, category dropdown, indentation, edge scroll');await page.close();

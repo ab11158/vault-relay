@@ -1215,7 +1215,7 @@
 .vr-note-mix-compact [data-note-mix-kind="category"] > .vr-note-mix-row-head { background:var(--background-secondary); border-radius:4px; }
 .vr-note-mix-compact .vr-note-mix-pick { flex:0 0 16px; width:16px; min-width:16px; height:16px; min-height:16px; padding:0; border:1px solid var(--text-muted); border-radius:3px; box-shadow:none; font-size:12px; }
 .vr-note-mix-compact .vr-note-mix-title-group { display:inline-flex; flex-wrap:wrap; align-items:center; gap:0 6px; min-width:0; max-width:100%; }
-.vr-note-mix-compact .vr-note-mix-title { flex:0 1 auto; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; }
+.vr-note-mix-compact .vr-note-mix-title { flex:0 1 auto; cursor:grab; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
 .vr-note-mix-compact [data-note-mix-kind="category"] .vr-note-mix-title { font-weight:650; }
 .vr-note-mix-compact .vr-note-mix-detail-toggle { min-height:28px; padding:2px 3px; border:0; box-shadow:none; background:transparent; color:var(--text-muted); font-size:var(--font-ui-smaller, 12px); }
 .vr-note-mix-compact .vr-note-mix-category-actions { display:flex; flex-wrap:wrap; gap:4px; }
@@ -1261,6 +1261,9 @@
 .vr-note-mix-data-editor .vr-note-mix-category-actions { flex:none; gap:3px; }
 .vr-note-mix-data-editor .vr-note-mix-category-actions button { font-size:var(--font-ui-smaller,12px); padding-inline:4px; }
 @media(pointer:coarse) { .vr-note-mix-data-editor .vr-note-mix-sticky button { min-height:42px; } }
+.vr-note-properties-hidden .metadata-container { display:none; }
+.vr-managed-catalog .inline-title { display:none; }
+.vr-note-mix-drag-preview { position:fixed; z-index:10000; pointer-events:none; max-width:min(320px,80vw); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding:6px 10px; border:1px solid var(--interactive-accent); border-radius:4px; background:var(--background-primary); color:var(--text-normal); box-shadow:0 2px 8px #0003; }
 
 /* In Live Preview, leave room for Obsidian's own code-block edit icon. */
 .cm-embed-block .vr-note-mix-data-catalog > .vr-note-mix-toc-header { padding-inline-end:38px; }

@@ -5,7 +5,14 @@ function load(desktop,ios=false,options={}){
  const Platform={isDesktopApp:desktop,isAndroidApp:!desktop&&!ios,isMobileApp:!desktop,isIosApp:ios};
  class Plugin{constructor(app){this.app=app;this.manifest=JSON.parse(fs.readFileSync(path.join(root,'../manifest.json'),'utf8'));}addCommand(){}addRibbonIcon(){}registerEvent(){}registerDomEvent(){}registerInterval(t){clearInterval(t);}}
  class Element {
-   constructor(tag,text=''){this.tag=tag;this.text=text??'';this.children=[];this.handlers={};this.attrs={};this.classes=new Set();this.classList={contains:cls=>this.classes.has(cls),add:cls=>this.classes.add(cls)};}
+   constructor(tag,text=''){
+     this.tag=tag;this.text=text??'';this.children=[];this.handlers={};this.attrs={};this.classes=new Set();
+     this.classList={contains:cls=>this.classes.has(cls),add:(...classes)=>classes.forEach(cls=>this.classes.add(cls)),
+       remove:(...classes)=>classes.forEach(cls=>this.classes.delete(cls)),
+       toggle:(cls,force)=>{const enabled=force===undefined?!this.classes.has(cls):force;enabled?this.classes.add(cls):this.classes.delete(cls);return enabled;}};
+   }
+   get className(){return [...this.classes].join(' ');}
+   set className(value){this.classes=new Set(value.split(/\s+/).filter(Boolean));}
    get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}
    set textContent(text){this.text=text;this.children=[];}
    get isConnected(){return this.parentNode?.isConnected??['content','modal'].includes(this.tag);}
