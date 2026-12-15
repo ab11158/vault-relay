@@ -49,3 +49,28 @@ console.log('PASS');
  assert.equal(JSON.stringify(rows),before,'depth rejection is atomic');
 }
 console.log('PASS nested cross-category, subtree depth, mixed selection, self/uncategorized/depth guards');
+// Catalog up/down traverses categories and compresses non-contiguous selections.
+{
+ const rows=base();P.moveRows(rows,new Set(['n3']),'up',true);P.assignCategories(rows);
+ assert.equal(rows.find(x=>x.id==='n3').category,'分类1');
+ assert.equal(rows[rows.findIndex(x=>x.id==='n2')+1].id,'n3');
+ P.moveRows(rows,new Set(['n3']),'down',true);P.assignCategories(rows);
+ assert.equal(rows.find(x=>x.id==='n3').category,'分类2');
+}
+{
+ const rows=[cat('a','甲'),...Array.from({length:6},(_,i)=>note('a'+i,'A'+i,2,'甲')),cat('b','乙'),note('b','B',2,'乙'),cat('u','未分类',1,true)];
+ const selected=new Set(['a0','a2','a4']);
+ for(let i=0;i<8;i++)P.moveRows(rows,selected,'up',true);
+ assert.deepEqual(rows.filter(x=>x.kind==='note').slice(0,3).map(x=>x.id),['a0','a2','a4']);
+ for(let i=0;i<20;i++)P.moveRows(rows,selected,'down',true);
+ assert.deepEqual(rows.filter(x=>x.kind==='note').slice(-3).map(x=>x.id),['a0','a2','a4']);
+ assert(rows.filter(x=>selected.has(x.id)).every(x=>x.category===''));
+}
+{
+ const rows=[cat('p','父'),cat('a','子',2),note('a','A',3,'父/子'),cat('q','另一父'),note('b','B',2,'另一父'),cat('u','未分类',1,true)];
+ P.moveRows(rows,new Set(['b']),'up',true);
+ assert.equal(rows.find(x=>x.id==='b').category,'父/子');assert.equal(rows.find(x=>x.id==='b').level,3);
+ P.moveRows(rows,new Set(['a','b']),'down',true);
+ assert.deepEqual(rows.filter(x=>x.category==='另一父').map(x=>x.id),['a','b']);
+}
+console.log('PASS catalog cross-category up/down, nested destination and boundary compression');

@@ -1244,5 +1244,23 @@
   .vr-note-mix-compact [data-note-mix-kind="note"] :is(.vr-note-mix-detail-toggle,.vr-note-mix-drag) { flex-shrink:0; white-space:nowrap; }
 }
 
+/* Catalog controls stay visible while its notes scroll. */
+.vr-note-mix-data-editor .vr-note-mix-sticky { position:sticky; top:0; z-index:10; background:var(--background-primary); margin:0; padding:6px 0; gap:4px; border-bottom:1px solid var(--background-modifier-border); }
+.vr-note-mix-data-editor .vr-note-mix-sticky button { min-height:30px; padding:3px 8px; }
+.vr-note-mix-data-editor .vr-note-mix-sticky input { flex:1 1 90px; min-width:70px; max-width:160px; }
+.vr-note-mix-data-editor .vr-note-mix-sticky select { max-width:145px; }
+.vr-note-mix-data-editor > h2 { margin-block:0 8px; font-size:1.15em; }
+.vr-note-mix-data-editor > .vr-note-mix-status { margin-block:4px; font-size:var(--font-ui-smaller,12px); }
+.vr-note-mix-data-editor .vr-note-mix-list { margin-block:4px; }
+.vr-note-mix-data-editor .vr-note-mix-title-group { flex:1; flex-wrap:nowrap; }
+.vr-note-mix-data-editor .vr-note-mix-title { flex:1; min-width:0; }
+.vr-note-mix-data-editor .vr-note-mix-detail-toggle { flex:none; width:28px; padding:2px; margin-inline-start:auto; }
+.vr-note-mix-data-editor .vr-note-mix-field { margin-block:5px; gap:5px; }
+.vr-note-mix-data-editor .vr-note-mix-detail p { margin-block:5px; }
+.vr-note-mix-data-editor .vr-note-mix-row-head { flex-wrap:nowrap; }
+.vr-note-mix-data-editor .vr-note-mix-category-actions { flex:none; gap:3px; }
+.vr-note-mix-data-editor .vr-note-mix-category-actions button { font-size:var(--font-ui-smaller,12px); padding-inline:4px; }
+@media(pointer:coarse) { .vr-note-mix-data-editor .vr-note-mix-sticky button { min-height:42px; } }
+
 /* In Live Preview, leave room for Obsidian's own code-block edit icon. */
 .cm-embed-block .vr-note-mix-data-catalog > .vr-note-mix-toc-header { padding-inline-end:38px; }

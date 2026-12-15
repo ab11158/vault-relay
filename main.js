@@ -19413,7 +19413,36 @@ const VRNoteMix = (() => {
     }
     return roots;
   }
-  function moveRows(rows, selected, direction) {
+  function moveRows(rows, selected, direction, dataMode = false) {
+    if (dataMode && ['up', 'down'].includes(direction)) {
+      const roots = selectedRoots(rows, selected);
+      if (direction === 'down') roots.reverse();
+      for (const root of roots) {
+        if (root.row.kind !== 'note') {
+          if (!root.row.uncategorized) moveRows(rows, new Set([root.row.id]), direction);
+          continue;
+        }
+        const note = root.row;
+        const categories = rows.filter(row => row.kind === 'category');
+        const parent = rows.slice(0, rows.indexOf(note)).findLast(row => row.kind === 'category' && row.level < note.level);
+        const siblings = rows.filter(row => row.kind === 'note' && row.category === note.category);
+        const step = direction === 'up' ? -1 : 1;
+        const neighbor = siblings[siblings.indexOf(note) + step];
+        if (neighbor) {
+          if (!selected.has(neighbor.id)) dropRows(rows, new Set([note.id]), {id: neighbor.id, placement: step < 0 ? 'before' : 'after'}, 'before', true);
+          continue;
+        }
+        const destination = categories[categories.indexOf(parent) + step];
+        if (!destination) continue;
+        const category = rowCategoryPath(rows, rows.indexOf(destination));
+        const residents = rows.filter(row => row.kind === 'note' && row.category === category);
+        const target = step < 0 ? residents.at(-1) : residents[0];
+        dropRows(rows, new Set([note.id]), target
+          ? {id: target.id, placement: step < 0 ? 'after' : 'before'}
+          : {id: destination.id, placement: 'inside'}, 'before', true);
+      }
+      return rows;
+    }
     const roots = selectedRoots(rows, selected);
     if (direction === 'down') roots.reverse();
     for (const root of roots) {
@@ -19813,6 +19842,7 @@ const VRNoteMix = (() => {
       this.target = target;
       this.selected = new Set();
       this.folded = new Set();
+      this.expanded = new Set();
       this.sort = 'tree';
       this.baseline = '';
       this.loading = true;
@@ -19840,7 +19870,7 @@ const VRNoteMix = (() => {
         }
         if (this.closed) return;
         this.baseline = JSON.stringify(this.rows);
-        this.selected.clear(); this.folded.clear(); this.anchor = null;
+        this.selected.clear(); this.folded.clear(); this.expanded.clear(); this.anchor = null;
         this.error = '';
       } catch (error) { this.error = String(error.message || error); }
       finally { this.loading = false; if (!this.closed) this.render(); }
@@ -19871,6 +19901,27 @@ const VRNoteMix = (() => {
       if (this.kind === 'data') normalizeDataRows(this.rows);
       if (this.status) this.status.textContent = this.dirty() ? '有未保存的修改' : '已保存';
     }
+    applyDrafts() {
+      const notes = this.rows.filter(row => row.kind === 'note');
+      const reorder = notes.some(row => row.draftOrder !== undefined);
+      for (const row of notes) {
+        if (row.draftCategory !== undefined) {
+          const category = row.draftCategory;
+          delete row.draftCategory;
+          placeInCategory(this.rows, row, category);
+        }
+        if (row.draftOrder !== undefined) { row.order = validOrder(row.draftOrder); delete row.draftOrder; }
+      }
+      if (reorder) {
+        const categories = this.rows.filter(row => row.kind === 'category');
+        for (const category of categories) {
+          const path = rowCategoryPath(this.rows, this.rows.indexOf(category));
+          const indices = this.rows.map((row, index) => row.kind === 'note' && row.category === path ? index : -1).filter(index => index >= 0);
+          const sorted = indices.map(index => this.rows[index]).sort((a, b) => a.order - b.order);
+          indices.forEach((index, position) => { this.rows[index] = sorted[position]; });
+        }
+      }
+    }
     visibleRows() {
       const visible = [], hidden = [];
       for (const row of this.rows) {
@@ -19883,15 +19934,19 @@ const VRNoteMix = (() => {
       return visible;
     }
     move(direction) {
-      moveRows(this.rows, this.selected, direction);
+      if (this.kind === 'data') this.rows.filter(row => this.selected.has(row.id)).forEach(row => { delete row.draftCategory; delete row.draftOrder; });
+      moveRows(this.rows, this.selected, direction, this.kind === 'data');
       if (this.kind === 'data') normalizeDataRows(this.rows);
       if (this.kind === 'data' && ['up', 'down'].includes(direction)) renumber(this.rows);
       this.sort = 'tree'; this.changed(); this.renderList();
     }
     drop(target) {
       if (dropRows(this.rows, this.selected, target, 'before', this.kind === 'data')) {
-        if (this.kind === 'data') normalizeDataRows(this.rows);
-        if (this.kind === 'data') renumber(this.rows);
+        if (this.kind === 'data') {
+          this.rows.filter(row => this.selected.has(row.id)).forEach(row => { delete row.draftCategory; delete row.draftOrder; });
+          normalizeDataRows(this.rows);
+          renumber(this.rows);
+        }
         this.sort = 'tree'; this.changed(); this.renderList();
       }
     }
@@ -19943,16 +19998,19 @@ const VRNoteMix = (() => {
     }
     render() {
       const c = this.contentEl; c.empty(); c.addClass('vr-note-mix');
-      element(c, 'h2', this.kind === 'data' ? 'Data Mix · 创建总目录分类与排序（文件夹）' : 'Table Mix · 笔记目录与大纲');
-      element(c, 'p', this.kind === 'data' ? '文件夹 · ' + (this.target || '知识库根目录') + '　保存到 · ' + catalogPath(this.target) : '当前笔记 · ' + this.target, 'vr-note-mix-path');
-      const bar = element(c, 'div', undefined, 'vr-note-mix-toolbar');
+      const dataMode = this.kind === 'data';
+      if (dataMode) c.addClass('vr-note-mix-data-editor');
+      element(c, 'h2', dataMode ? '总目录编辑' : 'Table Mix · 笔记目录与大纲');
+      if (!dataMode) element(c, 'p', '当前笔记 · ' + this.target, 'vr-note-mix-path');
+      const bar = element(c, 'div', undefined, 'vr-note-mix-toolbar' + (dataMode ? ' vr-note-mix-sticky' : ''));
       this.saveButton = action(bar, '保存', () => this.save());
       action(bar, '取消', () => this.close());
       action(bar, '刷新', () => this.refresh());
-      this.status = element(c, 'p', this.error || (this.dirty() ? '有未保存的修改' : '修改后请点保存'), 'vr-note-mix-status');
+      this.status = element(c, 'p', this.error || (this.dirty() ? '有未保存的修改' : '已保存'), 'vr-note-mix-status');
+      this.status.setAttribute('role', 'status');
       this.saveButton.disabled = !!this.error;
       if (this.error) return;
-      const tools = element(c, 'div', undefined, 'vr-note-mix-toolbar');
+      const tools = dataMode ? bar : element(c, 'div', undefined, 'vr-note-mix-toolbar');
       if (this.kind === 'data') {
         const properties = action(tools, this.showProperties ? '隐藏属性' : '显示属性', () => {
           this.showProperties = !this.showProperties;
@@ -19983,6 +20041,7 @@ const VRNoteMix = (() => {
     renderList() {
       if (!this.list) return;
       this.cancelDrag?.();
+      const scrollTop = this.contentEl.scrollTop;
       this.list.empty();
       const dataMode = this.kind === 'data';
       const categoryChoices = new Map();
@@ -20026,14 +20085,16 @@ const VRNoteMix = (() => {
         const titleGroup = dataMode ? element(top, 'div', undefined, 'vr-note-mix-title-group') : top;
         const title = element(titleGroup, 'a', row.title, 'vr-note-mix-title internal-link');
         let detailToggle;
+        const toggleDetail = () => {
+          detail.hidden = !detail.hidden;
+          detail.hidden ? this.expanded.delete(row.id) : this.expanded.add(row.id);
+          detailToggle.setAttribute('aria-expanded', String(!detail.hidden));
+          detailToggle.textContent = detail.hidden ? '▸' : '▾';
+        };
         if (dataMode) {
-          detailToggle = action(titleGroup, '▸ 详细内容与编辑', () => {
-            detail.hidden = !detail.hidden;
-            detailToggle.setAttribute('aria-expanded', String(!detail.hidden));
-            detailToggle.textContent = (detail.hidden ? '▸' : '▾') + ' 详细内容与编辑';
-          });
+          detailToggle = action(titleGroup, this.expanded.has(row.id) ? '▾' : '▸', toggleDetail);
           detailToggle.className = 'vr-note-mix-detail-toggle';
-          detailToggle.setAttribute('aria-expanded', 'false');
+          detailToggle.setAttribute('aria-expanded', String(this.expanded.has(row.id)));
           detailToggle.setAttribute('aria-label', row.title + '的详细内容与编辑');
         }
         if (dataMode && row.kind === 'note') title.title = row.title;
@@ -20071,7 +20132,8 @@ const VRNoteMix = (() => {
           input.focus?.();
         }
         const drag = element(top, 'button', '⠿', 'vr-note-mix-drag'); drag.type = 'button';
-        drag.setAttribute('aria-label', '按住并拖动 ' + row.title + ' 调整位置');
+        drag.setAttribute('aria-label', '详情或拖动 ' + row.title);
+        if (dataMode) drag.addEventListener('click', () => { if (!suppressClick) toggleDetail(); });
         if (dataMode && row.uncategorized) drag.hidden = true;
         let start = null, longPress = null, armed = false, moved = false, capture = null;
         let scrollFrame = null, scrollPointer = null, scrollAreas = [];
@@ -20216,19 +20278,18 @@ const VRNoteMix = (() => {
           source.addEventListener('lostpointercapture', () => { if (start) clearDrag(); });
         }
         if (row.kind === 'note' && this.showProperties) {
-          element(card, 'div', '分类 · ' + (row.category || '未分类') + '　顺序 · ' + row.order, 'vr-note-mix-row-properties');
+          element(card, 'div', '分类 · ' + ((row.draftCategory ?? row.category) || '未分类') + '　顺序 · ' + (row.draftOrder ?? row.order), 'vr-note-mix-row-properties');
         }
         const detail = element(card, dataMode ? 'div' : 'details', undefined, 'vr-note-mix-detail');
-        if (dataMode) detail.hidden = true;
+        if (dataMode) detail.hidden = !this.expanded.has(row.id);
         else element(detail, 'summary', '详细内容与编辑');
         if (row.kind === 'note') {
           element(detail, 'p', '修改时间 · ' + new Date(row.mtime).toLocaleString());
-          this.field(detail, '分类', row.category, value => {
-            if (value === row.category || !categoryChoices.has(value)) return;
-            placeInCategory(this.rows, row, value);
-            this.renderList();
+          this.field(detail, '分类', row.draftCategory ?? row.category, value => {
+            if (!categoryChoices.has(value)) return;
+            row.draftCategory = value;
           }, 'text', categoryChoices);
-          this.field(detail, '顺序', row.order, value => { row.order = validOrder(value); }, 'number');
+          this.field(detail, '顺序', row.draftOrder ?? row.order, value => { row.draftOrder = validOrder(value); }, 'number');
           action(detail, '打开笔记', () => this.app.workspace.getLeaf(false).openFile(this.app.vault.getAbstractFileByPath(row.path)));
         } else {
           this.field(detail, row.kind === 'heading' ? '标题正文' : '分类标题', row.title, value => {
@@ -20249,6 +20310,7 @@ const VRNoteMix = (() => {
           action(moves, label, () => { this.selected.clear(); this.selected.add(row.id); this.move(direction); }).setAttribute('aria-label', label + ' ' + row.title);
         }
       }
+      if (scrollTop !== undefined) this.contentEl.scrollTop = scrollTop;
     }
     async save() {
       if (this.saving || this.loading || this.error) return;
@@ -20258,6 +20320,7 @@ const VRNoteMix = (() => {
       try {
         let changes;
         if (this.kind === 'data') {
+          this.applyDrafts();
           assignCategories(this.rows);
           changes = this.rows.filter(row => row.kind === 'note').map(row => {
             const before = this.model.originals.get(row.path);
@@ -20266,11 +20329,17 @@ const VRNoteMix = (() => {
           const total = catalogText(this.rows, this.target, this.model.total || '');
           changes.push({path: this.model.path, before: this.model.total, after: total});
         } else changes = [{path: this.model.path, before: this.model.original, after: outlineText(this.model)}];
-        await commit(this.app.vault, changes);
+        if (this.kind === 'data') this.plugin._dataMixSaving = (this.plugin._dataMixSaving || 0) + 1;
+        try { await commit(this.app.vault, changes); }
+        finally { if (this.kind === 'data') this.plugin._dataMixSaving--; }
         this.baseline = JSON.stringify(this.rows);
         const file = this.app.vault.getAbstractFileByPath(this.model.path);
+        const selected = new Set(this.selected), folded = new Set(this.folded), expanded = new Set(this.expanded), scrollTop = this.contentEl.scrollTop;
         await this.load();
         if (this.error) throw Error('内容已写入，但重新读取失败，请刷新核对 · ' + this.error);
+        this.selected = selected; this.folded = folded; this.expanded = expanded;
+        this.renderList();
+        if (scrollTop !== undefined) this.contentEl.scrollTop = scrollTop;
         if (file && this.app.workspace?.getLeaf) await this.app.workspace.getLeaf(false).openFile(file);
         this.status.textContent = '已保存 · ' + this.model.path;
         new Notice(this.kind === 'data' ? '总目录、分类和顺序已保存' : '目录已插入笔记顶部。标题请使用 # 和 ##，井号后加空格。', 7000);
@@ -20387,7 +20456,7 @@ const VRNoteMix = (() => {
       });
       plugin.registerMarkdownCodeBlockProcessor('data-mix', async (source,parent,context)=>{
         let revision=0,disposed=false,timer;let folder='';
-        const redraw=async()=>{const current=++revision,next=parent.ownerDocument?.createElement('div')||parent.createEl('div');try{await renderDataCatalog(plugin,next,folder,context);}catch(error){element(next,'p','Data Mix 配置无效 · '+String(error.message||error));}if(!disposed&&current===revision){parent.empty();parent.appendChild(next);}};
+        const redraw=async()=>{if(plugin._dataMixSaving){clearTimeout(timer);timer=setTimeout(()=>void redraw(),180);return;}const current=++revision,next=parent.ownerDocument?.createElement('div')||parent.createEl('div');try{await renderDataCatalog(plugin,next,folder,context);}catch(error){element(next,'p','Data Mix 配置无效 · '+String(error.message||error));}if(!disposed&&current===revision){parent.empty();parent.appendChild(next);}};
         try { const config=JSON.parse(source);folder=safeFolder(config.folder); }
         catch(error){element(parent,'p','Data Mix 配置无效 · '+String(error.message||error));return;}
         if(OBS.MarkdownRenderChild&&context.addChild){
