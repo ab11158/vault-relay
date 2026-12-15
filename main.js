@@ -17216,13 +17216,15 @@ const VR606=(()=>{
   }
   function renderSettings(panel,parent,noteProperties){
     const p=panel.plugin;
-    const box=ele(parent,'details',null,'vru-transfer-step');ele(box,'summary',noteProperties?'其他设置':'一般设置');
+    const box=ele(parent,'details',null,noteProperties?undefined:'vru-transfer-step');ele(box,'summary',noteProperties?'其他设置':'一般设置');
     if(noteProperties)new OBS.Setting(box).setName('显示笔记属性').setDesc('在笔记顶部显示分类、顺序等属性。').addToggle(toggle=>
       toggle.setValue(noteProperties.visible).onChange(value=>noteProperties.setVisible(value)));
     const option=(field,title,defaultValue=false)=>new OBS.Setting(box).setName(title).addToggle(t=>t.setValue(settings(p)[field]??defaultValue).onChange(async value=>{
       (p.data.v606Options ||= {})[field]=value;await p.persistTransport();
       if(field==='pageZoom')p._vr73Zoom?.setEnabled(value);
+      if(field==='followCatalogOrder')p._vrExplorerOrder?.refresh();
     }));
+    if(noteProperties)option('followCatalogOrder','左侧文件列表跟随总目录顺序');
     option('startupDownload','打开 Obsidian 时提示下载');
     option('openUpload','生成增量 ZIP 后打开上传页面',true);
     if(OBS.Platform.isDesktopApp)option('exitSync','正常退出时运行一次已启用的 Windows 自动同步');
@@ -19446,7 +19448,7 @@ const VRNoteMix = (() => {
       return rows;
     }
     const roots = selectedRoots(rows, selected);
-    if (direction === 'down') roots.reverse();
+    if (direction === 'down' || direction === 'left' && roots.every(root => root.row.kind === 'heading')) roots.reverse();
     for (const root of roots) {
       const start = rows.indexOf(root.row), end = subtreeEnd(rows, start);
       const block = rows.slice(start, end), level = root.row.level;
@@ -19507,6 +19509,21 @@ const VRNoteMix = (() => {
     const targetIndexBefore = rows.findIndex(row => row.id === targetId);
     const targetBefore = targetIndexBefore >= 0 ? rows[targetIndexBefore] : null;
     if (!roots.length || !targetBefore || moving.has(targetBefore)) return false;
+    if (targetBefore.kind === 'heading') {
+      const level = targetBefore.level + Number(placement === 'inside');
+      if (roots.some(root => rows.slice(root.start, root.end).some(row => row.level + level - root.row.level > 6))) return false;
+      const remaining = rows.filter(row => !moving.has(row));
+      const targetIndex = remaining.indexOf(targetBefore);
+      const at = placement === 'before' ? targetIndex : subtreeEnd(remaining, targetIndex);
+      const block = [];
+      for (const root of roots) {
+        const delta = level - root.row.level;
+        for (const row of rows.slice(root.start, root.end)) { row.level += delta; block.push(row); }
+      }
+      remaining.splice(at, 0, ...block);
+      rows.splice(0, rows.length, ...remaining);
+      return true;
+    }
     const destinationCategory = rowCategoryPath(rows, targetIndexBefore);
     const movingCategories = roots.some(root => root.row.kind === 'category');
     const block = rows.filter(row => moving.has(row));
@@ -19969,7 +19986,7 @@ const VRNoteMix = (() => {
       return areas;
     }
     revealSelection() {
-      if (this.kind !== 'data' || !this.list?.ownerDocument) return;
+      if (!this.list?.ownerDocument) return;
       const card = Array.from(this.list.querySelectorAll('[data-note-mix-id]')).find(item => this.selected.has(item.getAttribute('data-note-mix-id')));
       if (!card) return;
       for (const area of this.scrollContainers()) {
@@ -19984,7 +20001,7 @@ const VRNoteMix = (() => {
       for (const [id, card] of this.renderedCards) {
         const checked = this.selected.has(id), pick = card.querySelector('.vr-note-mix-pick');
         card.classList.toggle('is-selected', checked); pick.classList.toggle('is-selected', checked);
-        pick.textContent = checked ? '✓' : this.kind === 'data' ? '' : '○';
+        pick.textContent = checked ? '✓' : '';
         pick.setAttribute('aria-pressed', String(checked));
         pick.setAttribute('aria-label', (checked ? '取消选择 ' : '选择 ') + this.rowById.get(id).title);
       }
@@ -20039,10 +20056,11 @@ const VRNoteMix = (() => {
     render() {
       const c = this.contentEl; c.empty(); c.addClass('vr-note-mix');
       const dataMode = this.kind === 'data';
+      c.addClass('vr-note-mix-compact-editor');
       if (dataMode) c.addClass('vr-note-mix-data-editor');
       element(c, 'h2', dataMode ? '总目录编辑' : 'Table Mix · 笔记目录与大纲');
       if (!dataMode) element(c, 'p', '当前笔记 · ' + this.target, 'vr-note-mix-path');
-      const bar = element(c, 'div', undefined, 'vr-note-mix-toolbar' + (dataMode ? ' vr-note-mix-sticky' : ''));
+      const bar = element(c, 'div', undefined, 'vr-note-mix-toolbar vr-note-mix-sticky');
       this.saveButton = action(bar, '保存', () => this.save());
       action(bar, '取消', () => this.close());
       action(bar, '刷新', () => this.refresh());
@@ -20050,7 +20068,7 @@ const VRNoteMix = (() => {
       this.status.setAttribute('role', 'status');
       this.saveButton.disabled = !!this.error;
       if (this.error) return;
-      const tools = dataMode ? bar : element(c, 'div', undefined, 'vr-note-mix-toolbar');
+      const tools = bar;
       if (this.kind === 'data') {
         const properties = action(tools, this.showProperties ? '隐藏属性' : '显示属性', () => {
           this.showProperties = !this.showProperties;
@@ -20062,7 +20080,7 @@ const VRNoteMix = (() => {
       action(tools, '全选', () => { for (const row of this.visibleRows()) this.selected.add(row.id); this.updateSelection(); });
       action(tools, '反选', () => { for (const row of this.visibleRows()) this.selected.has(row.id) ? this.selected.delete(row.id) : this.selected.add(row.id); this.updateSelection(); });
       const directions = [['↑ 上移', 'up'], ['↓ 下移', 'down']];
-      if (this.kind !== 'data') directions.push(['← 左移', 'left'], ['→ 右移', 'right']);
+      if (this.kind !== 'data') directions.push(['← 升级', 'left'], ['→ 降级', 'right']);
       for (const [text, direction] of directions) action(tools, text, () => this.move(direction));
       const sorting = element(tools, 'select'); sorting.setAttribute('aria-label', '显示排序');
       for (const [value, label] of [['tree', '目录顺序'], ['name', '文件名排序'], ['time', '时间排序']]) {
@@ -20075,7 +20093,7 @@ const VRNoteMix = (() => {
         this.categoryName.setAttribute('aria-label', '新分类标题');
         action(tools, '添加分类', () => this.addCategory());
       }
-      this.list = element(c, 'div', undefined, 'vr-note-mix-list' + (this.kind === 'data' ? ' vr-note-mix-compact' : ''));
+      this.list = element(c, 'div', undefined, 'vr-note-mix-list vr-note-mix-compact');
       this.renderList();
     }
     renderList() {
@@ -20110,12 +20128,13 @@ const VRNoteMix = (() => {
         card.setAttribute('data-note-mix-kind', row.kind);
         if (this.selected.has(row.id)) card.classList?.add('is-selected');
         card.style?.setProperty('--note-mix-level', String(row.level - 1));
+        if (row.kind === 'heading' && row.level === 1) card.classList?.add('vr-note-mix-chapter');
         const top = element(card, 'div', undefined, 'vr-note-mix-row-head');
         const hasChildren = this.rows.indexOf(row) + 1 < subtreeEnd(this.rows, this.rows.indexOf(row));
         if (hasChildren) action(top, this.folded.has(row.id) ? '▸' : '▾', () => {
           this.folded.has(row.id) ? this.folded.delete(row.id) : this.folded.add(row.id); this.renderList();
         }).setAttribute('aria-label', '展开或收起子项');
-        const pick = action(top, this.selected.has(row.id) ? '✓' : dataMode ? '' : '○', () => {});
+        const pick = action(top, this.selected.has(row.id) ? '✓' : '', () => {});
         pick.className = 'vr-note-mix-pick' + (this.selected.has(row.id) ? ' is-selected' : '');
         pick.setAttribute('aria-label', (this.selected.has(row.id) ? '取消选择 ' : '选择 ') + row.title);
         pick.setAttribute('aria-pressed', String(this.selected.has(row.id)));
@@ -20125,7 +20144,7 @@ const VRNoteMix = (() => {
           for (const item of range) checked ? this.selected.add(item.id) : this.selected.delete(item.id);
           this.anchor = row.id; this.updateSelection();
         });
-        const titleGroup = dataMode ? element(top, 'div', undefined, 'vr-note-mix-title-group') : top;
+        const titleGroup = element(top, 'div', undefined, 'vr-note-mix-title-group');
         const title = element(titleGroup, 'a', row.title, 'vr-note-mix-title internal-link');
         let detailToggle;
         const toggleDetail = () => {
@@ -20135,13 +20154,13 @@ const VRNoteMix = (() => {
           detailToggle.setAttribute('aria-expanded', String(!detail.hidden));
           detailToggle.textContent = detail.hidden ? '▸' : '▾';
         };
-        if (dataMode) {
+        {
           detailToggle = action(titleGroup, this.expanded.has(row.id) ? '▾' : '▸', toggleDetail);
           detailToggle.className = 'vr-note-mix-detail-toggle';
           detailToggle.setAttribute('aria-expanded', String(this.expanded.has(row.id)));
           detailToggle.setAttribute('aria-label', row.title + '的详细内容与编辑');
         }
-        if (dataMode) title.title = row.title;
+        title.title = row.title;
         let suppressClick = false;
         title.addEventListener('click', event => {
           if (suppressClick) { event.preventDefault(); event.stopImmediatePropagation?.(); }
@@ -20165,7 +20184,7 @@ const VRNoteMix = (() => {
         }
         const drag = element(top, 'button', '⠿', 'vr-note-mix-drag'); drag.type = 'button';
         drag.setAttribute('aria-label', '详情或拖动 ' + row.title);
-        if (dataMode) drag.addEventListener('click', () => { if (!suppressClick) toggleDetail(); });
+        drag.addEventListener('click', () => { if (!suppressClick) toggleDetail(); });
         if (dataMode && row.uncategorized) drag.hidden = true;
         let start = null, longPress = null, armed = false, moved = false, capture = null;
         let scrollFrame = null, scrollPointer = null, scrollAreas = [], movingRoots = [], excluded = new Set();
@@ -20206,11 +20225,16 @@ const VRNoteMix = (() => {
           if (!id || excluded.has(id)) return null;
           const targetRow = this.rowById.get(id);
           if (!targetRow) return null;
-          const rect = (dataMode ? candidate.firstElementChild : candidate).getBoundingClientRect();
+          const rect = candidate.firstElementChild.getBoundingClientRect();
           const position = (y - rect.top) / Math.max(1, rect.height);
           const roots = movingRoots;
           const movingCategory = roots.some(root => root.row.kind === 'category');
           let placement = position < .5 ? 'before' : 'after';
+          if (!dataMode) {
+            placement = position < .25 ? 'before' : position > .75 ? 'after' : 'inside';
+            const level = targetRow.level + Number(placement === 'inside');
+            if (roots.some(root => this.rows.slice(root.start, root.end).some(item => item.level + level - root.row.level > 6))) return null;
+          }
           if (targetRow.kind === 'category' && !movingCategory) placement = 'inside';
           if (movingCategory && targetRow.uncategorized) placement = 'before';
           else if (dataMode && targetRow.kind === 'category' && movingCategory) {
@@ -20283,13 +20307,13 @@ const VRNoteMix = (() => {
               if (!this.selected.has(row.id)) { this.selected.clear(); this.selected.add(row.id); this.updateSelection(); }
               movingRoots = selectedRoots(this.rows, this.selected);
               excluded = new Set(movingRoots.flatMap(root => this.rows.slice(root.start, root.end).map(item => item.id)));
-              scrollAreas = dataMode ? this.scrollContainers() : [];
-              if (dataMode) {
+              scrollAreas = this.scrollContainers();
+              {
                 preview = element(doc.body, 'div', movingRoots[0]?.row.title || row.title, 'vr-note-mix-drag-preview');
                 if (this.selected.size > 1) element(preview, 'span', ' · ' + this.selected.size + ' 项');
               }
             }
-            if (dataMode && view?.requestAnimationFrame) {
+            if (view?.requestAnimationFrame) {
               scrollPointer = {clientX: event.clientX, clientY: event.clientY};
               if (scrollFrame === null) scrollFrame = view.requestAnimationFrame(edgeScrollStep);
             } else showDropMarker(locateDropTarget(event));
@@ -20315,9 +20339,8 @@ const VRNoteMix = (() => {
         if (row.kind === 'note' && this.showProperties) {
           element(card, 'div', '分类 · ' + ((row.draftCategory ?? row.category) || '未分类') + '　顺序 · ' + (row.draftOrder ?? row.order), 'vr-note-mix-row-properties');
         }
-        const detail = element(card, dataMode ? 'div' : 'details', undefined, 'vr-note-mix-detail');
-        if (dataMode) detail.hidden = !this.expanded.has(row.id);
-        else element(detail, 'summary', '详细内容与编辑');
+        const detail = element(card, 'div', undefined, 'vr-note-mix-detail');
+        detail.hidden = !this.expanded.has(row.id);
         let detailReady = false;
         const ensureDetail = () => {
           if (detailReady) return;
@@ -20347,21 +20370,36 @@ const VRNoteMix = (() => {
               if (!value.trim() || /[\r\n]/.test(value)) throw Error('请输入单行标题');
               row.title = value.trim(); this.changed(); this.renderList();
             });
-            element(detail, 'p', '标题级别 · ' + row.level);
+            if (row.kind !== 'heading') element(detail, 'p', '标题级别 · ' + row.level);
             if (row.kind === 'heading') {
+              const index = this.rows.indexOf(row), section = this.rows.slice(index, subtreeEnd(this.rows, index));
+              const max = 6 - (section.reduce((depth, item) => Math.max(depth, item.level), row.level) - row.level);
+              const levels = new Map(Array.from({length:max}, (_, i) => [String(i + 1), 'H' + (i + 1)]));
+              this.field(detail, '标题层级', row.level, value => {
+                const level = Number(value), delta = level - row.level;
+                if (delta < 0) {
+                  // Move past remaining siblings so promoting one section cannot adopt them.
+                  const next = this.rows.findIndex((item, pos) => pos > index && item.level <= level);
+                  const at = next < 0 ? this.rows.length : next;
+                  this.rows.splice(index,section.length);
+                  this.rows.splice(at - section.length,0,...section);
+                }
+                for (const item of section) item.level += delta;
+                this.renderList();
+              }, 'text', levels);
               const body = element(detail, 'textarea'); body.value = row.body;
               body.setAttribute('aria-label', '所属正文');
               body.addEventListener('input', () => { row.body = body.value; this.changed(); });
             }
           }
+          if (!dataMode) return;
           const moves = element(detail, 'div', undefined, 'vr-note-mix-toolbar');
           const directions = [['↑', 'up'], ['↓', 'down']];
-          if (!dataMode) directions.push(['←', 'left'], ['→', 'right']);
           for (const [label, direction] of directions) {
             action(moves, label, () => { this.selected.clear(); this.selected.add(row.id); this.move(direction); }).setAttribute('aria-label', label + ' ' + row.title);
           }
         };
-        if (!dataMode || this.expanded.has(row.id)) ensureDetail();
+        if (this.expanded.has(row.id)) ensureDetail();
       }
       if (scrollTop !== undefined) this.contentEl.scrollTop = scrollTop;
     }
@@ -20384,10 +20422,11 @@ const VRNoteMix = (() => {
         } else changes = [{path: this.model.path, before: this.model.original, after: outlineText(this.model)}];
         if (this.kind === 'data') this.plugin._dataMixSaving = (this.plugin._dataMixSaving || 0) + 1;
         try { await commit(this.app.vault, changes); }
-        finally { if (this.kind === 'data') this.plugin._dataMixSaving--; }
+        finally { if (this.kind === 'data') { this.plugin._dataMixSaving--; this.plugin._vrExplorerOrder?.schedule(); } }
         this.baseline = JSON.stringify(this.rows);
         const file = this.app.vault.getAbstractFileByPath(this.model.path);
-        const selected = new Set(this.selected), folded = new Set(this.folded), expanded = new Set(this.expanded), scrollTop = this.contentEl.scrollTop;
+        const savedIds = ids => this.kind === 'data' ? new Set(ids) : new Set(this.rows.flatMap((row, i) => ids.has(row.id) ? ['heading:' + i] : []));
+        const selected = savedIds(this.selected), folded = savedIds(this.folded), expanded = savedIds(this.expanded), scrollTop = this.contentEl.scrollTop;
         await this.load();
         if (this.error) throw Error('内容已写入，但重新读取失败，请刷新核对 · ' + this.error);
         this.selected = selected; this.folded = folded; this.expanded = expanded;
@@ -20529,6 +20568,7 @@ const VRNoteMix = (() => {
 
     // Note page actions are attached below once Markdown views are ready.
     installNoteActions(plugin);
+    installExplorerOrder(plugin);
   }
   function openGeneralSettings(plugin) {
     const modal=new Modal(plugin.app);
@@ -20542,6 +20582,59 @@ const VRNoteMix = (() => {
       VR606.renderSettings(panel,modal.contentEl,plugin._vrNoteProperties);
     };
     modal.open();return modal;
+  }
+  function installExplorerOrder(plugin) {
+    const {workspace,metadataCache}=plugin.app;
+    if(!workspace?.getLeavesOfType || !metadataCache?.getFileCache)return;
+    const attached=new Map();
+    let disposed=false, timer;
+    const enabled=()=>!disposed && !!plugin.data.v606Options?.followCatalogOrder;
+    // Keep the native slots for folders, attachments and unnumbered notes.
+    function sortedItems(items){
+      const ranked=[],slots=[];
+      for(let index=0;index<items.length;index++){
+        const file=items[index]?.file;
+        if(file?.extension!=='md')continue;
+        const raw=metadataCache.getFileCache(file)?.frontmatter?.['顺序'];
+        if(typeof raw!=='number' && !(typeof raw==='string' && raw.trim()))continue;
+        const order=Number(raw);
+        if(Number.isFinite(order)){slots.push(index);ranked.push({order,item:items[index]});}
+      }
+      if(ranked.length<2)return items;
+      const result=items.slice();ranked.sort((a,b)=>a.order-b.order);
+      slots.forEach((slot,index)=>{result[slot]=ranked[index].item;});return result;
+    }
+    function detach(view,hook){
+      hook.active=false;
+      if(view.getSortedFolderItems===hook.wrapper){
+        if(hook.own)view.getSortedFolderItems=hook.original;
+        else delete view.getSortedFolderItems;
+      }
+      attached.delete(view);view.requestSort?.();
+    }
+    function refresh(){
+      const views=new Set(enabled()?workspace.getLeavesOfType('file-explorer').map(leaf=>leaf.view):[]);
+      for(const [view,hook] of attached)if(!views.has(view))detach(view,hook);
+      for(const view of views){
+        if(!view || attached.has(view) || typeof view.getSortedFolderItems!=='function')continue;
+        const original=view.getSortedFolderItems,hook={original,own:Object.hasOwn(view,'getSortedFolderItems'),active:true};
+        hook.wrapper=function(...args){
+          const items=original.apply(this,args);
+          return hook.active && Array.isArray(items)?sortedItems(items):items;
+        };
+        view.getSortedFolderItems=hook.wrapper;attached.set(view,hook);view.requestSort?.();
+      }
+    }
+    function schedule(){
+      if(!enabled() || plugin._dataMixSaving)return;
+      clearTimeout(timer);timer=setTimeout(()=>{for(const view of attached.keys())view.requestSort?.();},120);
+    }
+    plugin._vrExplorerOrder={refresh,schedule};
+    plugin.register(()=>{disposed=true;clearTimeout(timer);refresh();delete plugin._vrExplorerOrder;});
+    plugin.registerEvent(workspace.on('layout-change',refresh));
+    plugin.registerEvent(metadataCache.on('changed',schedule));
+    plugin.registerEvent(metadataCache.on('resolved',schedule));
+    workspace.onLayoutReady?.(refresh);refresh();
   }
   function installNoteActions(plugin) {
     const attachedViews=new WeakSet();
@@ -20620,7 +20713,7 @@ const VRNoteMix = (() => {
   Panel.prototype.render = function(...args) { return render.apply(this,args); };
 
   return {frontmatter, setProperties, categoryParts, validOrder, dataRows, assignCategories, moveRows, dropRows,
-    catalogText, pureCatalogText, normalizeCatalog, withCatalogCleanupPaused, installPureCatalogs, outline, outlineText, commit, loadData, openData, openDataCatalog, openTable, renderTable, renderDataCatalog, install, installNoteActions, openGeneralSettings, MixModal, placeInCategory};
+    catalogText, pureCatalogText, normalizeCatalog, withCatalogCleanupPaused, installPureCatalogs, outline, outlineText, commit, loadData, openData, openDataCatalog, openTable, renderTable, renderDataCatalog, install, installExplorerOrder, installNoteActions, openGeneralSettings, MixModal, placeInCategory};
 })();
 
 

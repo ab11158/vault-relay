@@ -175,6 +175,8 @@ async function verifyScrollAndPresentation(page,touch) {
    await page.locator('.ordinary').first().getByRole('button',{name:'一般设置',exact:true}).click();
    const modal=page.locator('.vr-note-mix-settings').last();
    assert.equal(await modal.locator('summary').last().textContent(),'其他设置');
+   const layouts=await modal.locator(':scope > details').evaluateAll(nodes=>nodes.map(n=>({left:n.firstElementChild.getBoundingClientRect().left,border:getComputedStyle(n).borderLeftWidth})));
+   assert.equal(layouts.length,4);assert(layouts.every(x=>x.left===layouts[0].left && x.border==='0px'),'all settings sections share an unboxed left edge');
    await modal.getByText('其他设置',{exact:true}).click();return modal.getByLabel('显示笔记属性',{exact:true});
  };
  let toggle=await openSettings();
@@ -408,6 +410,19 @@ async function verifyScrollAndPresentation(page,touch) {
    await verifyScrollAndPresentation(page,touch);
    assert.deepEqual(errors,[]);
    if (process.env.VAULT_RELAY_TEST_EVIDENCE) await page.screenshot({path:path.join(process.env.VAULT_RELAY_TEST_EVIDENCE,name+'-drag-regression.png'),fullPage:true});
+   await page.evaluate(async()=>{
+     document.querySelectorAll('.modal').forEach(m=>m.remove());
+     texts.set('Folder/Table.md','# Plane\nIntro\n## Triangle\n![[drawing.png]]\n### Proof\nProof body\n# Space\nText\n## Prisms\nLast');
+     await module.exports.__testing.noteMix.openTable(plugin,plugin.app.vault.getAbstractFileByPath('Folder/Table.md')).opened;
+   });
+   await drag(page,'heading:1','heading:3',{touch,where:'inside'});
+   assert.deepEqual(await page.evaluate(()=>currentModal.rows.map(r=>r.title)),['Plane','Space','Prisms','Triangle','Proof']);
+   await page.getByRole('button',{name:'→ 降级',exact:true}).click();
+   await page.getByRole('button',{name:'← 升级',exact:true}).click();
+   await row(page,'heading:1').locator('.vr-note-mix-drag').click();
+   assert(await row(page,'heading:1').getByLabel('所属正文').isVisible());
+   await page.getByRole('button',{name:'保存',exact:true}).click();
+   await page.waitForFunction(()=>texts.get('Folder/Table.md').includes('Last\n## Triangle\n![[drawing.png]]\n### Proof\nProof body'));
    console.log('PASS '+name+' production DOM: selected title/multi-select drag, cross-category/empty/uncategorized, save/reload, click/scroll, category preservation, properties, Shift, category dropdown, indentation, edge scroll');await page.close();
   }
  }finally{await browser.close();}

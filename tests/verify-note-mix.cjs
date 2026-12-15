@@ -240,6 +240,16 @@ async function fixture(desktop, ios, deviceId=A) {
     assert.deepEqual(normalize(rows.map(row=>[row.id,row.level])), [['p',1],['b',2],['a',1],['q',1]]);
     mix.moveRows(rows, new Set(['a']), 'right');
     assert.equal(rows.find(row=>row.id==='a').level,2);
+    const sectionModel=mix.outline('# Plane\nIntro\n## Triangles\n![[drawing.png]]\n### Proof\nBody and [[note]].\n# Space\nText\n## Prisms\nOriginal');
+    const [,triangle,proof,space]=sectionModel.rows;
+    assert.equal(mix.dropRows(sectionModel.rows,new Set([triangle.id,proof.id]),{id:space.id,placement:'inside'}),true);
+    const relocated=mix.outlineText(sectionModel);
+    assert(relocated.endsWith('# Space\nText\n## Prisms\nOriginal\n## Triangles\n![[drawing.png]]\n### Proof\nBody and [[note]].\n'));
+    const deep=mix.outline('###### Deep\n# Top\n## Child\n');
+    assert.equal(mix.dropRows(deep.rows,new Set(['heading:1']),{id:'heading:0',placement:'inside'}),false,'never exceed H6');
+    const indices=mix.outline('# Before\n## Child\n# After\n');
+    mix.dropRows(indices.rows,new Set(['heading:2']),{id:'heading:0',placement:'after'});
+    assert.deepEqual(normalize(indices.rows.map(x=>x.title)),['Before','Child','After']);
     const markdown = '---\n"tags": ["x"]\n---\nIntro\n```js\n# Ignored\n```\n<!--\n# Also ignored\n-->\n# First\nBody one\n## Child\nChild body\n# Second\nBody two\n';
     const outline = mix.outline(markdown);
     assert.deepEqual(normalize(outline.rows.map(row=>row.title)), ['First','Child','Second']);
@@ -320,6 +330,16 @@ async function fixture(desktop, ios, deviceId=A) {
       assert.deepEqual(actions,[nativeAction],'unloading removes only plugin actions from the existing view');
     }
 
+    const names=['sub','B.md','pic.png','A.md','Free.md'],cache={'B.md':'2.5','A.md':1};
+    const entries=names.map(name=>({file:{name,extension:name.split('.')[1]}}));
+    const explorer={getSortedFolderItems:()=>entries,requestSort(){}};
+    const callbacks=[],workspace={getLeavesOfType:()=>[{view:explorer}],on:()=>({})};
+    const p={data:{v606Options:{followCatalogOrder:false}},app:{workspace,metadataCache:{getFileCache:f=>({frontmatter:{'顺序':cache[f.name]}}),on:()=>({})}},register:fn=>callbacks.push(fn),registerEvent(){}};
+    const native=explorer.getSortedFolderItems;mix.installExplorerOrder(p);assert.equal(explorer.getSortedFolderItems,native);
+    p.data.v606Options.followCatalogOrder=true;p._vrExplorerOrder.refresh();
+    assert.deepEqual(normalize(explorer.getSortedFolderItems().map(i=>i.file.name)),['sub','A.md','pic.png','B.md','Free.md']);
+    p.data.v606Options.followCatalogOrder=false;p._vrExplorerOrder.refresh();assert.equal(explorer.getSortedFolderItems,native);
+    callbacks.forEach(fn=>fn());
     const sender=await fixture(desktop,ios,B);
     const incomingFolder='Imported',incomingNote=incomingFolder+'/欢迎.md',incomingIndex=incomingFolder+'/总目录.md';
     const incomingImage='attachments/'+incomingNote+'/photo.png';
