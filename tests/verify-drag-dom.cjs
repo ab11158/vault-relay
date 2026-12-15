@@ -9,7 +9,9 @@ for(const location of [process.env.VAULT_RELAY_PLAYWRIGHT,'playwright','C:/Progr
 if(!playwright)throw Error('未找到 Playwright；请先 npm install，或设置 VAULT_RELAY_PLAYWRIGHT 为已安装模块路径');
 const {chromium}=playwright;
 const root = path.resolve(__dirname, '..');
-const source = fs.readFileSync(path.join(root, 'main.js'), 'utf8').split('// Note management shares the same Vault API implementation on desktop and mobile.')[1];
+const bundle = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+const settingsRenderer=bundle.slice(bundle.indexOf('  function renderSettings(panel,parent,'),bundle.indexOf('  async function startup(p)',bundle.indexOf('  function renderSettings(panel,parent,')));
+const source = bundle.split('// Note management shares the same Vault API implementation on desktop and mobile.')[1];
 async function setup(page) {
   await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{--background-modifier-border:#ccc;--text-muted:#666;--text-on-accent:white;--interactive-accent:#7051bd;--background-secondary:#f3f3f3}*{box-sizing:border-box}body{font:15px Arial;margin:0;padding:8px}button,input,select{font:inherit;padding:6px}button{cursor:pointer}.modal{margin:auto;max-width:1040px}.modal-content{padding:8px}textarea{font:inherit}</style>');
   await page.addStyleTag({content:fs.readFileSync(path.join(root,'styles.css'),'utf8')});
@@ -26,6 +28,7 @@ async function setup(page) {
     window.plugin={app:{vault:{getAbstractFileByPath:file,getMarkdownFiles:()=>[...texts.keys()].map(file),read:async f=>texts.get(f.path),create:async(p,t)=>{texts.set(p,t);return file(p);},process:async(f,fn)=>texts.set(f.path,fn(texts.get(f.path)))},workspace:{openLinkText:async p=>openedLinks.push(p),getLeaf:()=>({openFile:async()=>{}})}}};
   });
   await page.addScriptTag({content:source});
+  await page.addScriptTag({content:'window.VR606=(()=>{const ele=(p,t,text,cls)=>p.createEl(t,{text,cls}),settings=p=>p.data.v606Options||{};'+settingsRenderer+';return {renderSettings}})()'});
   await page.evaluate(async()=>{await module.exports.__testing.noteMix.openData(plugin,'Folder').opened;});
 }
 const row = (page,id) => page.locator('[data-note-mix-id='+JSON.stringify(id)+']');
@@ -136,6 +139,10 @@ async function verifyScrollAndPresentation(page,touch) {
      'body{--metadata-display-editing:block;--metadata-display-reading:block}'+
      '.markdown-source-view.is-live-preview.show-properties .metadata-container:not(.mod-error){display:var(--metadata-display-editing)}'+
      '.markdown-preview-view.show-properties .metadata-container{display:var(--metadata-display-reading)}';
+   style.textContent+='.markdown-preview-view:not(.show-properties) .metadata-container,.markdown-source-view:not(.show-properties) .metadata-container{display:none}';
+   OBS.Platform={isDesktopApp:false};plugin.data={};
+   OBS.Setting=class{constructor(el){this.label=el.createEl('label');}setName(t){this.label.textContent=t;return this;}setDesc(t){this.label.title=t;return this;}addToggle(fn){const input=this.label.createEl('input');input.type='checkbox';fn({setValue(value){input.checked=value;return this;},onChange(cb){input.onchange=()=>cb(input.checked);}});return this;}};
+   window.Panel=class{constructor(app,plugin){this.plugin=plugin;}renderIdentitySettings(){}renderBaiduSettings(){}renderDownloadLocation(){}};
    const host=document.body.createEl('div');host.innerHTML='<div class="inline-title">总目录</div>';
    for(const cls of ['markdown-preview-view show-properties','markdown-source-view is-live-preview show-properties']) {
      host.createEl('div',{cls}).createEl('div',{cls:'metadata-container',text:'分类、顺序'});
@@ -150,21 +157,38 @@ async function verifyScrollAndPresentation(page,touch) {
        const button=host.createEl('button',{text:title});button.onclick=callback;presentationActions.push(button);return button;
      }};
    plugin.register=fn=>presentationCleanup.push(fn);plugin.registerEvent=()=>{};plugin.registerDomEvent=()=>{};
-   plugin.app.workspace.iterateAllLeaves=fn=>fn({view});plugin.app.workspace.on=(name,fn)=>presentationEvents.set(name,fn);
+   window.noteViews=[view];
+   window.addOrdinaryNote=path=>{
+     const note=host.cloneNode(true);note.className='ordinary';note.querySelector('.inline-title').textContent=path;
+     note.querySelector('.markdown-source-view').classList.remove('show-properties');
+     note.querySelectorAll('button').forEach(b=>b.remove());document.body.append(note);
+     const opened={...view,containerEl:note,file:plugin.app.vault.getAbstractFileByPath(path),addAction(icon,title,cb){const b=note.createEl('button',{text:title});b.onclick=cb;return b;}};
+     noteViews.push(opened);return opened;
+   };
+   addOrdinaryNote('Folder/A.md');window.noteBefore=texts.get('Folder/A.md');
+   plugin.app.workspace.iterateAllLeaves=fn=>noteViews.forEach(view=>fn({view}));plugin.app.workspace.on=(name,fn)=>presentationEvents.set(name,fn);
    mix.installNoteActions(plugin);window.presentationView=view;
  });
  await page.waitForFunction(()=>presentationView.getMode()==='preview');
  assert.equal(await page.locator('.vr-managed-catalog .inline-title').isVisible(),false,'managed catalog hides duplicate inline title');
- const toggle=page.getByRole('button',{name:'显示或隐藏笔记属性',exact:true});
- const visibleProperties=page.locator('.metadata-container:visible');
- assert.equal(await page.locator('.metadata-container').count(),2);
- assert.equal(await visibleProperties.count(),0,'reading and live preview properties default to hidden');
- await toggle.click();
- assert.equal(await visibleProperties.count(),2,'toolbar restores properties in both modes');
- await toggle.click();
- assert.equal(await visibleProperties.count(),0,'toolbar hides properties again in both modes');
- assert(await page.evaluate(()=>texts.get('Folder/总目录.md')===catalogBefore),'presentation never modifies catalog data');
- await page.evaluate(()=>{presentationCleanup.forEach(fn=>fn());presentationView.containerEl.remove();});
+ const openSettings=async()=>{
+   await page.locator('.ordinary').first().getByRole('button',{name:'一般设置',exact:true}).click();
+   const modal=page.locator('.vr-note-mix-settings').last();
+   assert.equal(await modal.locator('summary').last().textContent(),'其他设置');
+   await modal.getByText('其他设置',{exact:true}).click();return modal.getByLabel('显示笔记属性',{exact:true});
+ };
+ let toggle=await openSettings();
+ const panels=page.locator('.ordinary .metadata-container:visible');
+ assert(await toggle.isChecked());assert.equal(await panels.count(),2);
+ await toggle.uncheck();assert.equal(await panels.count(),0,'ordinary reading and editing hide immediately');
+ await page.evaluate(()=>{currentModal.close();const v=addOrdinaryNote('Folder/B.md');presentationEvents.get('active-leaf-change')({view:v});});
+ assert.equal(await panels.count(),0,'new notes inherit the hidden setting');
+ toggle=await openSettings();assert.equal(await toggle.isChecked(),false);
+ await toggle.check();assert.equal(await panels.count(),4,'both open notes show their properties in both modes');
+ assert(await page.evaluate(()=>texts.get('Folder/A.md')===noteBefore && texts.get('Folder/总目录.md')===catalogBefore),'presentation never modifies notes or catalog');
+ await page.evaluate(()=>{currentModal.close();presentationCleanup.forEach(fn=>fn());});
+ assert.equal(await panels.count(),2,'unload restores native rules');
+ await page.evaluate(()=>noteViews.forEach(v=>v.containerEl.remove()));
 }
 (async()=>{
  const edge=process.env.VAULT_RELAY_BROWSER || (process.platform==='win32' && fs.existsSync('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' : undefined);

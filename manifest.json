@@ -1,7 +1,7 @@
 {
   "id": "vault-relay-mix",
   "name": "Vault Relay Mix",
-  "version": "9.26.2",
+  "version": "9.26.3",
   "minAppVersion": "1.5.0",
   "description": "Sync notes and attachments with reviewed ZIP packages, organize index-only folder catalogs and outlines, and save note images individually or in batches.",
   "author": "Vault Relay",

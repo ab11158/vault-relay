@@ -17214,9 +17214,11 @@ const VR606=(()=>{
     };
     dialog.open();return true;
   }
-  function renderSettings(panel,parent){
+  function renderSettings(panel,parent,noteProperties){
     const p=panel.plugin;
-    const box=ele(parent,'details',null,'vru-transfer-step');ele(box,'summary','一般设置');
+    const box=ele(parent,'details',null,'vru-transfer-step');ele(box,'summary',noteProperties?'其他设置':'一般设置');
+    if(noteProperties)new OBS.Setting(box).setName('显示笔记属性').setDesc('在笔记顶部显示分类、顺序等属性。').addToggle(toggle=>
+      toggle.setValue(noteProperties.visible).onChange(value=>noteProperties.setVisible(value)));
     const option=(field,title,defaultValue=false)=>new OBS.Setting(box).setName(title).addToggle(t=>t.setValue(settings(p)[field]??defaultValue).onChange(async value=>{
       (p.data.v606Options ||= {})[field]=value;await p.persistTransport();
       if(field==='pageZoom')p._vr73Zoom?.setEnabled(value);
@@ -20537,20 +20539,32 @@ const VRNoteMix = (() => {
       const common=element(modal.contentEl,'details');element(common,'summary','① 公共设置与设备');panel.renderIdentitySettings(common);
       const baidu=element(modal.contentEl,'details');element(baidu,'summary','② 百度网盘设置');panel.renderBaiduSettings(baidu);
       const local=element(modal.contentEl,'details');element(local,'summary','本机下载设置');panel.renderDownloadLocation(local);
-      VR606.renderSettings(panel,modal.contentEl);
+      VR606.renderSettings(panel,modal.contentEl,plugin._vrNoteProperties);
     };
     modal.open();return modal;
   }
   function installNoteActions(plugin) {
     const attachedViews=new WeakSet();
     const views=new Set();
-    let disposed=false, showProperties=false;
+    let disposed=false;
+    const workspace=plugin.app.workspace;
     const preferenceKey='vault-relay.note-properties-visible';
-    try { showProperties=globalThis.localStorage?.getItem(preferenceKey)==='true'; } catch (_) {}
+    const properties={visible:true,setVisible(value){
+      properties.visible=value;
+      try { globalThis.localStorage?.setItem(preferenceKey,String(value)); } catch (_) {}
+      workspace?.iterateAllLeaves?.(leaf=>applyProperties(leaf.view));
+    }};
+    try { properties.visible=globalThis.localStorage?.getItem(preferenceKey)!=='false'; } catch (_) {}
+    plugin._vrNoteProperties=properties;
+    function applyProperties(view){
+      if(view?.getViewType?.()!=='markdown')return;
+      const classes=view.containerEl?.classList;
+      classes?.toggle('vr-note-properties-visible',properties.visible);
+      classes?.toggle('vr-note-properties-hidden',!properties.visible);
+    }
     const refreshCatalog=async view=>{
       if (!view?.containerEl) return;
       const file=view.file, path=file?.path;
-      view.containerEl.classList?.toggle('vr-note-properties-hidden',!showProperties);
       view.containerEl.classList?.remove('vr-managed-catalog');
       if (file?.name!=='总目录.md') return;
       try {
@@ -20562,11 +20576,15 @@ const VRNoteMix = (() => {
         }
       } catch (error) { console.error('Vault Relay catalog display',error); }
     };
-    plugin.register?.(()=>{disposed=true;for(const view of views)view.containerEl?.classList?.remove('vr-note-properties-hidden','vr-managed-catalog');});
+    plugin.register?.(()=>{
+      disposed=true;delete plugin._vrNoteProperties;
+      for(const view of views)view.containerEl?.classList?.remove('vr-note-properties-hidden','vr-note-properties-visible','vr-managed-catalog');
+    });
     const attach=view=>{
-      if(!view||attachedViews.has(view)||typeof view.addAction!=='function'||view.getViewType?.()!=='markdown')return;
+      if(disposed||!view||attachedViews.has(view)||typeof view.addAction!=='function'||view.getViewType?.()!=='markdown')return;
       attachedViews.add(view);
       views.add(view);
+      applyProperties(view);
       const actions=[
         view.addAction('paperclip','插入附件',()=>void VRBatchAttachments.openPicker(plugin,view,view.editor)),
         view.addAction('list-tree','生成或编辑 Table Mix',()=>openTable(plugin,view.file||plugin.app.workspace?.getActiveFile?.())),
@@ -20576,17 +20594,7 @@ const VRNoteMix = (() => {
           new Notice(!current?'已启用笔记页面双指放缩':'已关闭笔记页面双指放缩',4000);
         }),
         view.addAction('settings','一般设置',()=>openGeneralSettings(plugin)),
-        view.addAction('list-filter','显示或隐藏笔记属性',()=>{
-          showProperties=!showProperties;
-          try { globalThis.localStorage?.setItem(preferenceKey,String(showProperties)); } catch (_) {}
-          for(const item of views) {
-            item.containerEl?.classList?.toggle('vr-note-properties-hidden',!showProperties);
-          }
-          propertiesAction?.setAttribute?.('aria-pressed',String(showProperties));
-        }),
       ];
-      const propertiesAction=actions.at(-1);
-      propertiesAction?.setAttribute?.('aria-pressed',String(showProperties));
       // The Markdown view can outlive the plugin when it is disabled or updated.
       plugin.register(()=>actions.forEach(action=>action.remove()));
       if(view.containerEl?.addEventListener){
@@ -20594,8 +20602,9 @@ const VRNoteMix = (() => {
       }
       void refreshCatalog(view);
     };
-    const workspace=plugin.app.workspace;
-    workspace?.iterateAllLeaves?.(leaf=>attach(leaf.view));
+    const attachOpenViews=()=>workspace?.iterateAllLeaves?.(leaf=>attach(leaf.view));
+    attachOpenViews();
+    if(workspace?.iterateAllLeaves)workspace.onLayoutReady?.(attachOpenViews);
     if(workspace?.on) {
       plugin.registerEvent(workspace.on('active-leaf-change',leaf=>{attach(leaf?.view);void refreshCatalog(leaf?.view);}));
       plugin.registerEvent(workspace.on('file-open',()=>workspace.iterateAllLeaves?.(leaf=>{attach(leaf.view);void refreshCatalog(leaf.view);})));
