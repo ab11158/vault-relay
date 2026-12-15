@@ -127,7 +127,15 @@ async function verifyScrollAndPresentation(page,touch) {
  }),'first selected row stays below the sticky toolbar after movement');
  await page.evaluate(async()=>{
    const mix=module.exports.__testing.noteMix;
-   const host=document.body.createEl('div');host.innerHTML='<div class="inline-title">总目录</div><div class="metadata-container">属性</div>';
+   // Obsidian's own visibility rules are more specific than a single parent/child selector.
+   const style=document.head.createEl('style');style.textContent=
+     'body{--metadata-display-editing:block;--metadata-display-reading:block}'+
+     '.markdown-source-view.is-live-preview.show-properties .metadata-container:not(.mod-error){display:var(--metadata-display-editing)}'+
+     '.markdown-preview-view.show-properties .metadata-container{display:var(--metadata-display-reading)}';
+   const host=document.body.createEl('div');host.innerHTML='<div class="inline-title">总目录</div>';
+   for(const cls of ['markdown-preview-view show-properties','markdown-source-view is-live-preview show-properties']) {
+     host.createEl('div',{cls}).createEl('div',{cls:'metadata-container',text:'分类、顺序'});
+   }
    window.presentationActions=[];window.presentationCleanup=[];window.presentationEvents=new Map();
    let mode='source';
    const file={path:'Folder/总目录.md',name:'总目录.md',extension:'md'};
@@ -143,9 +151,14 @@ async function verifyScrollAndPresentation(page,touch) {
  });
  await page.waitForFunction(()=>presentationView.getMode()==='preview');
  assert.equal(await page.locator('.vr-managed-catalog .inline-title').isVisible(),false,'managed catalog hides duplicate inline title');
- assert.equal(await page.locator('.vr-note-properties-hidden .metadata-container').isVisible(),false,'note properties default to hidden');
- await page.getByRole('button',{name:'显示或隐藏笔记属性',exact:true}).click();
- assert(await page.locator('.metadata-container').isVisible(),'toolbar restores note properties');
+ const toggle=page.getByRole('button',{name:'显示或隐藏笔记属性',exact:true});
+ const visibleProperties=page.locator('.metadata-container:visible');
+ assert.equal(await page.locator('.metadata-container').count(),2);
+ assert.equal(await visibleProperties.count(),0,'reading and live preview properties default to hidden');
+ await toggle.click();
+ assert.equal(await visibleProperties.count(),2,'toolbar restores properties in both modes');
+ await toggle.click();
+ assert.equal(await visibleProperties.count(),0,'toolbar hides properties again in both modes');
  assert(await page.evaluate(()=>texts.get('Folder/总目录.md')===catalogBefore),'presentation never modifies catalog data');
  await page.evaluate(()=>{presentationCleanup.forEach(fn=>fn());presentationView.containerEl.remove();});
 }

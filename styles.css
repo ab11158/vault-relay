@@ -1261,6 +1261,10 @@
 .vr-note-mix-data-editor .vr-note-mix-category-actions { flex:none; gap:3px; }
 .vr-note-mix-data-editor .vr-note-mix-category-actions button { font-size:var(--font-ui-smaller,12px); padding-inline:4px; }
 @media(pointer:coarse) { .vr-note-mix-data-editor .vr-note-mix-sticky button { min-height:42px; } }
+.vr-note-properties-hidden {
+  --metadata-display-editing: none;
+  --metadata-display-reading: none;
+}
 .vr-note-properties-hidden .metadata-container { display:none; }
 .vr-managed-catalog .inline-title { display:none; }
 .vr-note-mix-drag-preview { position:fixed; z-index:10000; pointer-events:none; max-width:min(320px,80vw); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding:6px 10px; border:1px solid var(--interactive-accent); border-radius:4px; background:var(--background-primary); color:var(--text-normal); box-shadow:0 2px 8px #0003; }
