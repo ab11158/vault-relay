@@ -52,6 +52,10 @@ async function drag(page, fromId, toId, {title=false,where='before',touch=false,
   if (marked) assert.equal(await page.locator('.is-drop-target > .vr-note-mix-row-head').evaluate(el=>getComputedStyle(el,'::after').height),'3px','visible insertion line');await page.mouse.up();return marked;
 }
 const noteState=page=>page.evaluate(()=>currentModal.rows.filter(r=>r.kind==='note').map(r=>[r.title,r.category,r.order]));
+async function openCategoryDetails(page,title) {
+ const toggle=page.getByRole('button',{name:title+'的详细内容与编辑',exact:true});
+ if(await toggle.getAttribute('aria-expanded')!=='true') await toggle.click();
+}
 async function verifyEdgeScroll(page,touch){
  const extra = Array.from({length:34},(_,i)=>['Folder/长列表-'+i+'.md','---\n"分类": "分类2"\n"顺序": '+(i+10)+'\n---\n# 测试笔记\n']);
  await page.evaluate(async notes=>{
@@ -195,6 +199,7 @@ async function verifyScrollAndPresentation(page,touch) {
    assert.equal(await page.evaluate(()=>currentModal.rows.filter(r=>r.kind==='category').at(-1).title),'未分类','new category precedes uncategorized');
    await drag(page,'Folder/D.md',await page.evaluate(()=>currentModal.rows.find(r=>r.title==='分类3').id),{where:'inside',touch});
    assert.equal((await noteState(page)).find(r=>r[0]==='D')[1],'分类3','empty category accepts notes');
+   await page.getByRole('button',{name:'分类3的详细内容与编辑',exact:true}).click();
    await page.getByRole('button',{name:'删除分类 分类3',exact:true}).click();
    assert.equal((await noteState(page)).find(r=>r[0]==='D')[1],'','deleting category preserves its notes');
    assert.equal((await noteState(page)).length,4);
@@ -248,15 +253,32 @@ async function verifyScrollAndPresentation(page,touch) {
    // Child controls and cross-category dragging use production event handlers.
    await page.goto('about:blank');
    await setup(page);
+   if(name==='Android'){
+     const longTitle='安卓窄屏分类名称排版检查'.repeat(4);
+     await page.getByLabel('新分类标题',{exact:true}).fill(longTitle);
+     await page.getByRole('button',{name:'添加分类',exact:true}).click();
+     const header=page.locator('.vr-note-mix-row-head').filter({has:page.getByTitle(longTitle,{exact:true})});
+     const geometry=await header.evaluate(el=>{
+       const title=el.querySelector('.vr-note-mix-title'), style=getComputedStyle(title);
+       return {single:style.whiteSpace==='nowrap'&&title.scrollWidth>title.clientWidth, fits:el.scrollWidth<=el.clientWidth,
+         weight:style.fontWeight, color:style.color, available:title.clientWidth};
+     });
+     assert(geometry.single&&geometry.fits&&geometry.available>100,'long category gets a horizontal title area');
+     assert.equal(geometry.weight,'700');assert.equal(geometry.color,'rgb(186, 50, 50)');
+     await openCategoryDetails(page,longTitle);
+     await page.getByRole('button',{name:'删除分类 '+longTitle,exact:true}).click();
+   }
+   await openCategoryDetails(page,'分类1');
    await row(page,'category:分类1').getByRole('button',{name:'增加子分类 分类1',exact:true}).click();
    await page.getByLabel('子分类名称 分类1',{exact:true}).fill('子甲');
    await page.getByRole('button',{name:'确认增加',exact:true}).click();
    const childA=await page.evaluate(()=>currentModal.rows.find(r=>r.title==='子甲').id);
+   await openCategoryDetails(page,'分类2');
    await row(page,'category:分类2').getByRole('button',{name:'增加子分类 分类2',exact:true}).click();
    await page.getByLabel('子分类名称 分类2',{exact:true}).fill('子乙');
    await page.getByRole('button',{name:'确认增加',exact:true}).click();
    const childB=await page.evaluate(()=>currentModal.rows.find(r=>r.title==='子乙').id);
-   assert.equal(await row(page,childA).getByRole('button',{name:'删除子分类 子甲',exact:true}).count(),1);
+   assert.equal(await row(page,childA).getByRole('button',{name:'删除子分类 子甲',exact:true}).count(),0,'collapsed categories reserve no space for action labels');
    await drag(page,'Folder/A.md',childA,{where:'inside',touch});
    assert.equal((await noteState(page)).find(r=>r[0]==='A')[1],'分类1/子甲');
    await drag(page,'Folder/A.md',childB,{where:'inside',touch,xOffset:2});
@@ -270,11 +292,12 @@ async function verifyScrollAndPresentation(page,touch) {
    await page.getByRole('button',{name:'保存',exact:true}).click();
    await page.waitForFunction(()=>currentModal.status.textContent.startsWith('已保存 ·'));
    await page.getByRole('button',{name:'刷新',exact:true}).click();
-   await page.getByRole('button',{name:'删除子分类 子甲',exact:true}).waitFor();
+   await openCategoryDetails(page,'子甲');
    assert.equal((await noteState(page)).find(r=>r[0]==='A')[1],'分类2/子甲','nested layout survives save/reload');
    await page.getByRole('button',{name:'删除子分类 子甲',exact:true}).click();
    assert.deepEqual((await noteState(page)).filter(r=>['A','B'].includes(r[0])).map(r=>r[1]),['',''],'child deletion preserves notes');
    assert.equal((await noteState(page)).length,4);
+   await openCategoryDetails(page,'分类1');
    await row(page,'category:分类1').getByRole('button',{name:'增加子分类 分类1',exact:true}).click();
    await page.getByLabel('子分类名称 分类1',{exact:true}).fill('取消样本');
    await page.getByRole('button',{name:'取消增加',exact:true}).click();

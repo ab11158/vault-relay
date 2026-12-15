@@ -20139,7 +20139,7 @@ const VRNoteMix = (() => {
           detailToggle.setAttribute('aria-expanded', String(this.expanded.has(row.id)));
           detailToggle.setAttribute('aria-label', row.title + '的详细内容与编辑');
         }
-        if (dataMode && row.kind === 'note') title.title = row.title;
+        if (dataMode) title.title = row.title;
         let suppressClick = false;
         title.addEventListener('click', event => {
           if (suppressClick) { event.preventDefault(); event.stopImmediatePropagation?.(); }
@@ -20148,18 +20148,6 @@ const VRNoteMix = (() => {
         if(row.kind==='note'){title.setAttribute('href',row.path);title.setAttribute('data-href',row.path);title.addEventListener('click',event=>{event.preventDefault();void this.app.workspace.openLinkText(row.path,this.model.path||catalogPath(this.target),event.ctrlKey||event.metaKey);});}
         else {
           title.textContent=row.title;
-          if (this.kind === 'data' && row.kind === 'category' && !row.uncategorized) {
-            const controls = element(top, 'div', undefined, 'vr-note-mix-category-actions');
-            const add = action(controls, '增加子分类', () => {
-              this.addingChild = row.id; this.renderList();
-            });
-            add.setAttribute('aria-label', '增加子分类 ' + row.title);
-            add.disabled = row.level >= 6;
-            if (add.disabled) add.title = '分类最多六级';
-            const removeLabel = row.level > 1 ? '删除子分类' : '删除分类';
-            const remove = action(controls, removeLabel, () => this.deleteCategory(row));
-            remove.setAttribute('aria-label', removeLabel + ' ' + row.title);
-          }
         }
         if (this.addingChild === row.id) {
           const form = element(card, 'form', undefined, 'vr-note-mix-toolbar');
@@ -20341,6 +20329,18 @@ const VRNoteMix = (() => {
             this.field(detail, '顺序', row.draftOrder ?? row.order, value => { row.draftOrder = validOrder(value); }, 'number');
             action(detail, '打开笔记', () => this.app.workspace.getLeaf(false).openFile(this.app.vault.getAbstractFileByPath(row.path)));
           } else {
+            if (dataMode && row.kind === 'category' && !row.uncategorized) {
+              const controls = element(detail, 'div', undefined, 'vr-note-mix-category-actions');
+              const add = action(controls, '增加子分类', () => {
+                this.addingChild = row.id; this.renderList();
+              });
+              add.setAttribute('aria-label', '增加子分类 ' + row.title);
+              add.disabled = row.level >= 6;
+              if (add.disabled) add.title = '分类最多六级';
+              const removeLabel = row.level > 1 ? '删除子分类' : '删除分类';
+              const remove = action(controls, removeLabel, () => this.deleteCategory(row));
+              remove.setAttribute('aria-label', removeLabel + ' ' + row.title);
+            }
             this.field(detail, row.kind === 'heading' ? '标题正文' : '分类标题', row.title, value => {
               if (!value.trim() || /[\r\n]/.test(value)) throw Error('请输入单行标题');
               row.title = value.trim(); this.changed(); this.renderList();

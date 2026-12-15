@@ -1216,7 +1216,13 @@
 .vr-note-mix-compact .vr-note-mix-pick { flex:0 0 16px; width:16px; min-width:16px; height:16px; min-height:16px; padding:0; border:1px solid var(--text-muted); border-radius:3px; box-shadow:none; font-size:12px; }
 .vr-note-mix-compact .vr-note-mix-title-group { display:inline-flex; flex-wrap:wrap; align-items:center; gap:0 6px; min-width:0; max-width:100%; }
 .vr-note-mix-compact .vr-note-mix-title { flex:0 1 auto; cursor:grab; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
-.vr-note-mix-compact [data-note-mix-kind="category"] .vr-note-mix-title { font-weight:650; }
+.vr-note-mix-compact [data-note-mix-kind="category"] .vr-note-mix-title {
+  font-weight:700;
+  color:var(--color-red, #ba3232);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
 .vr-note-mix-compact .vr-note-mix-detail-toggle { min-height:28px; padding:2px 3px; border:0; box-shadow:none; background:transparent; color:var(--text-muted); font-size:var(--font-ui-smaller, 12px); }
 .vr-note-mix-compact .vr-note-mix-category-actions { display:flex; flex-wrap:wrap; gap:4px; }
 .vr-note-mix-compact .vr-note-mix-category-actions button { height:auto; min-height:28px; padding:2px 6px; }
