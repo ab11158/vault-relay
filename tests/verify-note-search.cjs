@@ -2,28 +2,18 @@
 const assert = require('node:assert/strict');
 const {load, host, A} = require('./test-flow.cjs');
 const plain = v => JSON.parse(JSON.stringify(v));
-async function verifyToolbar(h,noteMix, desktop,owner,catalog) {
+async function verifyToolbar(h,noteMix,owner,catalog) {
   const {p,workspaceEvents}=h,{app}=p,{vault,workspace}=app;
-  const BaseElement=new noteMix.MixModal(p,'data','').contentEl.constructor;
-  class ViewElement extends BaseElement {
-    get parentElement(){return this.parentNode || null;}
-    get nextElementSibling(){return this.parentElement?.children[this.parentElement.children.indexOf(this)+1] || null;}
-    contains(part){return this===part || this.children.some(child=>child===part||child.contains?.(part));}
-    remove(){if(this.parentNode){const parent=this.parentNode;parent.children.splice(parent.children.indexOf(this),1);this.parentNode=null;}}
-  }
-  const makeContent=()=>{const e=new ViewElement('content');e.ownerDocument={createElement:tag=>new ViewElement(tag)};return e;};
-  const containerEl=new ViewElement('view'),contentEl=makeContent(),actions=[],dispose=[],registered=[];
-  containerEl.append(contentEl);
-  const view={containerEl,contentEl,file:vault.getAbstractFileByPath(owner),getViewType:()=> 'markdown',
+  const actions=[],dispose=[],registered=[];
+  const view={file:vault.getAbstractFileByPath(owner),getViewType:()=> 'markdown',
     getMode:()=> 'source',addAction(icon,title,callback){
       const item={icon,title,callback,remove(){actions.splice(actions.indexOf(item),1);}};
       actions.push(item);return item;
     }};
-  const leaf={view}, noHeader={view:{...view,containerEl:new ViewElement('view'),contentEl:makeContent(),addAction:undefined}};
-  noHeader.view.containerEl.append(noHeader.view.contentEl);
-  let active=leaf, leaves=[leaf];
-  workspace.getMostRecentLeaf=()=>active;
-  workspace.iterateAllLeaves=visit=>leaves.forEach(visit);
+  const leaf={view};
+  let recent=leaf, activeFile=view.file;
+  workspace.getMostRecentLeaf=()=>recent;workspace.getActiveFile=()=>activeFile;
+  workspace.iterateAllLeaves=visit=>visit(leaf);
   p.register=callback=>dispose.push(callback);p.addCommand=command=>registered.push(command);
   const verifyScope=async(fire,label)=>{
     const at=app.openedModals.length;
@@ -32,44 +22,32 @@ async function verifyToolbar(h,noteMix, desktop,owner,catalog) {
     const modal=app.openedModals[at];assert(modal,'search button opens its modal');
     assert.match(modal.contentEl.textContent,label);return modal;
   };
-  const liveBar=()=>containerEl.querySelector('.vr-note-mix-mobile-toolbar');
+  const expected=['paperclip','list-tree','search','settings'];
   for(let cycle=0;cycle<2;cycle++){
     noteMix.installNoteActions(p);
     workspaceEvents.get('active-leaf-change')(leaf);
     workspaceEvents.get('file-open')();
     const command=registered.at(-1);
     assert.equal(command.id,'search-notes-and-attachments');assert.equal(command.icon,'search');
-    assert.equal(command.checkCallback(true),true);
-    assert.equal(containerEl.querySelectorAll('.vr-note-mix-mobile-toolbar').length,desktop?0:1);
-    assert.equal(actions.filter(a=>a.title==='搜索笔记与附件').length,desktop?1:0);
-    const fire=()=>desktop?actions.find(a=>a.title==='搜索笔记与附件').callback():liveBar().querySelector('button').click();
+    assert.equal(typeof command.checkCallback,'undefined','the palette does not filter out the search command');
+    assert.deepEqual(actions.map(item=>item.icon),expected,'one top search action in the former zoom slot');
+    const fire=()=>actions.find(a=>a.icon==='search').callback();
     await verifyScope(fire,/范围：检索样本/);
-    const earlier=liveBar();
-    view.file=vault.getAbstractFileByPath(catalog);
+    view.file=activeFile=vault.getAbstractFileByPath(catalog);
     view.getMode=()=> 'preview';
     workspaceEvents.get('file-open')();
-    assert.equal(liveBar(),earlier,'toolbar survives switching between editing and reading');
+    assert.deepEqual(actions.map(item=>item.icon),expected,'no duplicate across reading and editing');
     const modal=await verifyScope(fire,/范围：当前知识库的所有笔记/);
-    await verifyScope(()=>command.checkCallback(false),/范围：当前知识库的所有笔记/);
-    if(!desktop){
-      // Mobile keeps the button even when the view has no native header action API.
-      leaves.push(noHeader);active=noHeader;
-      workspaceEvents.get('active-leaf-change')(noHeader);
-      const alternative=noHeader.view.containerEl.querySelector('.vr-note-mix-mobile-search');
-      assert(alternative,'the in-view toolbar is independent of native actions');
-      await verifyScope(()=>alternative.click(),/范围：检索样本/);
-      leaves=[leaf];active=leaf;workspaceEvents.get('layout-change')();
-      assert.equal(noHeader.view.containerEl.querySelector('.vr-note-mix-mobile-toolbar'),null,'closed pane removes its toolbar');
-      view.contentEl.remove();view.contentEl=makeContent();const newParent=new ViewElement("view-body");newParent.append(view.contentEl);containerEl.append(newParent);
-      workspaceEvents.get('layout-change')();
-      assert.notEqual(liveBar(),earlier,'toolbar remounts if host recreates the content element');
-      assert.equal(liveBar().nextElementSibling,view.contentEl);
-    }
-    active={view:{getViewType:()=> 'pdf'}};assert.equal(command.checkCallback(true),false);
-    active=leaf;view.file=vault.getAbstractFileByPath(owner);view.getMode=()=> 'source';
+    // On mobile the palette may be most recent while a Markdown file remains active.
+    recent={view:{getViewType:()=> 'command-palette'}};
+    await verifyScope(()=>command.callback(),/范围：当前知识库的所有笔记/);
+    activeFile=null;
+    const at=app.openedModals.length;command.callback();await new Promise(resolve=>setTimeout(resolve,5));
+    assert.equal(app.openedModals.length,at,'the unavailable context does not search a different note');
+    recent=leaf;view.file=activeFile=vault.getAbstractFileByPath(owner);view.getMode=()=> 'source';
     dispose.splice(0).forEach(fn=>fn());
-    assert.equal(liveBar(),null);assert.equal(actions.length,0);assert.equal(modal.closed,true);
-    assert.equal(command.checkCallback(true),false,'unloaded command callbacks no longer act');
+    assert.equal(actions.length,0);assert.equal(modal.closed,true);
+    command.callback();assert.equal(app.openedModals.length,at,'unloaded command callbacks no longer act');
   }
 }
 (async()=>{
@@ -137,7 +115,7 @@ async function verifyToolbar(h,noteMix, desktop,owner,catalog) {
     await noteSearch.openResult(app,hits.find(x=>x.kind==='正文'));
     await noteSearch.openResult(app,hits.find(x=>x.page),true);
     assert.deepEqual(plain(opened),[[owner,{eState:{line:4}}],['旧位置/资料.pdf#page=2','',true]]);
-    await verifyToolbar(h,noteMix,desktop,owner,'甲/总目录.md');
+    await verifyToolbar(h,noteMix,owner,'甲/总目录.md');
     const controller=new AbortController();
     await h.write(owned+'/等待.pdf','wait');
     const inProgress=noteSearch.search(app,vault.getAbstractFileByPath(owner),'不存在',{signal:controller.signal});

@@ -20677,45 +20677,20 @@ const VRNoteMix = (() => {
   }
   function installNoteActions(plugin) {
     const attachedViews=new WeakSet();
-    const views=new Set(), searchBars=new Map();
+    const views=new Set();
     let disposed=false;
     const workspace=plugin.app.workspace;
-    const mobile=!!(OBS.Platform?.isMobileApp || plugin.app.isMobile);
     const searchLabel='搜索笔记与附件';
     const openSearch=view=>{ if(!disposed)return VRNoteSearch.open(plugin,view).catch(notify); };
-    plugin.addCommand({id:'search-notes-and-attachments', name:searchLabel, icon:'search', checkCallback:checking=>{
-      if(disposed)return false;
+    plugin.addCommand({id:'search-notes-and-attachments', name:searchLabel, icon:'search', callback:()=>{
+      if(disposed)return;
+      // Keep the command discoverable if the mobile command palette temporarily owns focus.
+      const file=workspace?.getActiveFile?.();
       const view=(OBS.MarkdownView && workspace?.getActiveViewOfType?.(OBS.MarkdownView)) || workspace?.getMostRecentLeaf?.()?.view;
-      if(view?.getViewType?.()!=='markdown' || !VRNoteSearch.canSearch(plugin.app,view.file))return false;
-      if(!checking)void openSearch(view);
-      return true;
+      if(view?.getViewType?.()==='markdown' && VRNoteSearch.canSearch(plugin.app,view.file) && (!file || file.path===view.file.path))
+        void openSearch(view);
+      else void openSearch(VRNoteSearch.canSearch(plugin.app,file) ? {file} : undefined);
     }});
-    function removeSearchBar(view){
-      searchBars.get(view)?.remove();
-      searchBars.delete(view);
-    }
-    function mountMobileSearch(view){
-      // This toolbar belongs to the view, not an editor mode or a host titlebar.
-      // It remains reachable when mobile hides the header, and never enters Markdown.
-      const content=view.contentEl, parent=content?.parentElement;
-      const existing=searchBars.get(view);
-      if(!parent || !view.containerEl?.contains(content) || !VRNoteSearch.canSearch(plugin.app,view.file)){
-        removeSearchBar(view);return;
-      }
-      if(existing?.parentElement===parent && existing.nextElementSibling===content)return;
-      removeSearchBar(view);
-      const bar=content.ownerDocument.createElement('div');
-      bar.className='vr-note-mix-mobile-toolbar';
-      bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','Vault Relay Mix');
-      const button=element(bar,'button',undefined,'vr-note-mix-mobile-search');
-      button.type='button';button.setAttribute('aria-label',searchLabel);
-      const icon=element(button,'span',undefined,'vr-note-mix-mobile-search-icon');
-      icon.setAttribute('aria-hidden','true');OBS.setIcon?.(icon,'search');
-      element(button,'span','搜索');
-      button.addEventListener('click',()=>void openSearch(view));
-      parent.insertBefore(bar,content);
-      searchBars.set(view,bar);
-    }
     const preferenceKey='vault-relay.note-properties-visible';
     const properties={visible:true,setVisible(value){
       properties.visible=value;
@@ -20748,25 +20723,17 @@ const VRNoteMix = (() => {
       disposed=true;delete plugin._vrNoteProperties;
       for (const modal of plugin._vrNoteSearchModals || []) modal.close();
       delete plugin._vrNoteSearchModals;
-      for(const view of searchBars.keys())removeSearchBar(view);
       for(const view of views)view.containerEl?.classList?.remove('vr-note-properties-hidden','vr-note-properties-visible','vr-managed-catalog');
     });
     const attach=view=>{
-      if(disposed||view?.getViewType?.()!=='markdown')return;
-      if(mobile)mountMobileSearch(view);
-      if(attachedViews.has(view)||typeof view.addAction!=='function')return;
+      if(disposed||view?.getViewType?.()!=='markdown'||attachedViews.has(view)||typeof view.addAction!=='function')return;
       attachedViews.add(view);
       views.add(view);
       applyProperties(view);
       const actions=[
-        ...(!mobile ? [view.addAction('search',searchLabel,()=>void openSearch(view))] : []),
         view.addAction('paperclip','插入附件',()=>void VRBatchAttachments.openPicker(plugin,view,view.editor)),
         view.addAction('list-tree','生成或编辑 Table Mix',()=>openTable(plugin,view.file||plugin.app.workspace?.getActiveFile?.())),
-        view.addAction('zoom-in','页面缩放',()=>{
-          const current=!!plugin.data.v606Options?.pageZoom;(plugin.data.v606Options||={}).pageZoom=!current;
-          void plugin.persistTransport().then(()=>plugin._vr73Zoom?.setEnabled(!current)).catch(notify);
-          new Notice(!current?'已启用笔记页面双指放缩':'已关闭笔记页面双指放缩',4000);
-        }),
+        view.addAction('search',searchLabel,()=>void openSearch(view)),
         view.addAction('settings','一般设置',()=>openGeneralSettings(plugin)),
       ];
       // The Markdown view can outlive the plugin when it is disabled or updated.
@@ -20776,18 +20743,12 @@ const VRNoteMix = (() => {
       }
       void refreshCatalog(view);
     };
-    const attachOpenViews=()=>{
-      if(!workspace?.iterateAllLeaves||disposed)return;
-      const live=new Set();
-      workspace.iterateAllLeaves(leaf=>{live.add(leaf.view);attach(leaf.view);});
-      for(const view of searchBars.keys())if(!live.has(view))removeSearchBar(view);
-    };
+    const attachOpenViews=()=>workspace?.iterateAllLeaves?.(leaf=>attach(leaf.view));
     attachOpenViews();
     if(workspace?.iterateAllLeaves)workspace.onLayoutReady?.(attachOpenViews);
     if(workspace?.on) {
       plugin.registerEvent(workspace.on('active-leaf-change',leaf=>{attach(leaf?.view);void refreshCatalog(leaf?.view);}));
       plugin.registerEvent(workspace.on('file-open',()=>{attachOpenViews();workspace.iterateAllLeaves?.(leaf=>void refreshCatalog(leaf.view));}));
-      if(mobile && workspace.iterateAllLeaves)plugin.registerEvent(workspace.on('layout-change',attachOpenViews));
     }
   }
   const onload = VaultRelayV4.prototype.onload;
