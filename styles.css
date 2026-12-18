@@ -1297,3 +1297,17 @@
 .vr-note-mix-search-results section { padding-block:8px; border-block-start:1px solid var(--background-modifier-border); }
 .vr-note-mix-search-results ul { margin-block:4px; padding-inline-start:1.5em; }
 .vr-note-mix-search-results li { margin-block:6px; }
+
+/* A mobile note toolbar independent of Obsidian’s optional view header. */
+.vr-note-mix-mobile-toolbar {
+  box-sizing:border-box; flex:0 0 auto; width:100%; display:flex; justify-content:flex-end;
+  align-items:center; padding:0 max(12px, env(safe-area-inset-right));
+  background:var(--background-primary); border-block-end:1px solid var(--background-modifier-border);
+}
+.vr-note-mix-mobile-toolbar .vr-note-mix-mobile-search {
+  display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:0 8px;
+  box-shadow:none; border:0; background:transparent; color:var(--text-accent);
+}
+.vr-note-mix-mobile-search-icon { display:inline-flex; align-items:center; }
+.vr-note-mix-mobile-search-icon svg { width:18px; height:18px; }
+.vr-note-mix-mobile-search:focus-visible { outline:2px solid var(--interactive-accent); outline-offset:-2px; }

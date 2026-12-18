@@ -321,7 +321,7 @@ async function fixture(desktop, ios, deviceId=A) {
     }};
     h.p.app.workspace.iterateAllLeaves=visit=>visit({view});
     const nativeAction=view.addAction('book','阅读视图',()=>{});
-    const expected=['阅读视图','搜索笔记与附件','插入附件','生成或编辑 Table Mix','页面缩放','一般设置'];
+    const expected=['阅读视图',...(desktop?['搜索笔记与附件']:[]),'插入附件','生成或编辑 Table Mix','页面缩放','一般设置'];
     for(let cycle=0;cycle<2;cycle++){
       mix.installNoteActions(h.p);
       h.workspaceEvents.get('active-leaf-change')({view});
