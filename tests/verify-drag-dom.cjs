@@ -32,13 +32,22 @@ async function setup(page) {
   await page.evaluate(async()=>{await module.exports.__testing.noteMix.openData(plugin,'Folder').opened;});
 }
 const row = (page,id) => page.locator('[data-note-mix-id='+JSON.stringify(id)+']');
-async function drag(page, fromId, toId, {title=false,where='before',touch=false,gap=false,hold=true,xOffset=100}={}) {
+async function drag(page, fromId, toId, {title=false,where='before',touch=false,gap=false,hold=true,xOffset=100,deltaX,expectedLevel}={}) {
   const from=row(page,fromId).locator(title?'.vr-note-mix-title':'.vr-note-mix-drag');
   const target=row(page,toId);
   await target.scrollIntoViewIfNeeded();await from.scrollIntoViewIfNeeded();
   const a=await from.boundingBox(),b=await target.boundingBox();
   const start={x:a.x+a.width/2,y:a.y+a.height/2};
-  const end={x:b.x+Math.min(xOffset,b.width-2),y:gap?b.y-3:b.y+(where==='before'?5:where==='after'?b.height-5:b.height/2)};
+  const end={x:deltaX===undefined?b.x+Math.min(xOffset,b.width-2):start.x+deltaX,y:gap?b.y-3:b.y+(where==='before'?5:where==='after'?b.height-5:b.height/2)};
+  const markerDepth=async()=>{
+    if(expectedLevel===undefined)return;
+    const left=await page.locator('.is-drop-target > .vr-note-mix-row-head').evaluate(el=>{
+      const list=el.closest('.vr-note-mix-list');
+      const line=getComputedStyle(el,'::after');
+      return [el.getBoundingClientRect().left-list.querySelector('.vr-note-mix-row-head').getBoundingClientRect().left+parseFloat(line.insetInlineStart),parseFloat(getComputedStyle(list).getPropertyValue('--vr-heading-indent'))];
+    });
+    assert(Math.abs(left[0]-left[1]*(expectedLevel-1))<2,'insertion line starts at the intended heading indentation');
+  };
   if(touch){
     const cdp=await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[start]});
@@ -46,13 +55,14 @@ async function drag(page, fromId, toId, {title=false,where='before',touch=false,
     await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[end]});
     const marked=await page.locator('.is-drop-target').count();
   if (marked) assert.equal(await page.locator('.is-drop-target > .vr-note-mix-row-head').evaluate(el=>getComputedStyle(el,'::after').height),'3px','visible insertion line');
+    await markerDepth();
     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     await cdp.detach();
     return marked;
   }
   await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:8});
   const marked=await page.locator('.is-drop-target').count();
-  if (marked) assert.equal(await page.locator('.is-drop-target > .vr-note-mix-row-head').evaluate(el=>getComputedStyle(el,'::after').height),'3px','visible insertion line');await page.mouse.up();return marked;
+  if (marked) assert.equal(await page.locator('.is-drop-target > .vr-note-mix-row-head').evaluate(el=>getComputedStyle(el,'::after').height),'3px','visible insertion line');await markerDepth();await page.mouse.up();return marked;
 }
 const noteState=page=>page.evaluate(()=>currentModal.rows.filter(r=>r.kind==='note').map(r=>[r.title,r.category,r.order]));
 async function openCategoryDetails(page,title) {
@@ -415,7 +425,7 @@ async function verifyScrollAndPresentation(page,touch) {
      texts.set('Folder/Table.md','# Plane\nIntro\n## Triangle\n![[drawing.png]]\n### Proof\nProof body\n# Space\nText\n## Prisms\nLast');
      await module.exports.__testing.noteMix.openTable(plugin,plugin.app.vault.getAbstractFileByPath('Folder/Table.md')).opened;
    });
-   await drag(page,'heading:1','heading:3',{touch,where:'inside'});
+   await drag(page,'heading:1','heading:3',{touch,where:'inside',deltaX:0});
    assert.deepEqual(await page.evaluate(()=>currentModal.rows.map(r=>r.title)),['Plane','Space','Prisms','Triangle','Proof']);
    await page.getByRole('button',{name:'→ 降级',exact:true}).click();
    await page.getByRole('button',{name:'← 升级',exact:true}).click();
@@ -423,6 +433,21 @@ async function verifyScrollAndPresentation(page,touch) {
    assert(await row(page,'heading:1').getByLabel('所属正文').isVisible());
    await page.getByRole('button',{name:'保存',exact:true}).click();
    await page.waitForFunction(()=>texts.get('Folder/Table.md').includes('Last\n## Triangle\n![[drawing.png]]\n### Proof\nProof body'));
+   await page.evaluate(async()=>{
+     document.querySelectorAll('.modal').forEach(m=>m.remove());
+     texts.set('Folder/Horizontal.md','# Root\n## Existing\nexisting body\n# Move\nmove body\n## Child\nchild body\n# End\n');
+     await module.exports.__testing.noteMix.openTable(plugin,plugin.app.vault.getAbstractFileByPath('Folder/Horizontal.md')).opened;
+   });
+   const headings=()=>page.evaluate(()=>currentModal.rows.map(r=>[r.title,r.level]));
+   // Use a selected title so there is room on both sides of the touch or mouse point.
+   await row(page,'heading:2').locator('.vr-note-mix-pick').click();
+   assert.equal(await drag(page,'heading:2','heading:0',{title:true,touch,where:'after',deltaX:42,expectedLevel:2}),1);
+   assert.deepEqual(await headings(),[['Root',1],['Existing',2],['Move',2],['Child',3],['End',1]]);
+   assert.equal(await drag(page,'heading:2','heading:2',{title:true,touch,where:'inside',deltaX:-42,expectedLevel:1}),1);
+   assert.deepEqual(await headings(),[['Root',1],['Existing',2],['Move',1],['Child',2],['End',1]]);
+   await page.getByRole('button',{name:'保存',exact:true}).click();
+   await page.waitForFunction(()=>texts.get('Folder/Horizontal.md').includes('# Move\nmove body\n## Child\nchild body'));
+   assert.deepEqual(errors,[]);
    console.log('PASS '+name+' production DOM: selected title/multi-select drag, cross-category/empty/uncategorized, save/reload, click/scroll, category preservation, properties, Shift, category dropdown, indentation, edge scroll');await page.close();
   }
  }finally{await browser.close();}

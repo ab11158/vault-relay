@@ -19318,8 +19318,12 @@ const VRNoteMix = (() => {
     button.addEventListener('click', () => Promise.resolve().then(run).catch(notify));
     return button;
   }
+  function frontmatterMatch(text) {
+    return /^(\uFEFF?---[ \t]*\r?\n)((?:[\s\S]*?\r?\n)?)((?:---|\.\.\.)[ \t]*(?:\r?\n|$))/.exec(text);
+  }
+  const frontmatterEnd = text => frontmatterMatch(text)?.[0].length || 0;
   function frontmatter(text) {
-    const match = /^(\uFEFF?---[ \t]*\r?\n)((?:[\s\S]*?\r?\n)?)((?:---|\.\.\.)[ \t]*(?:\r?\n|$))/.exec(text);
+    const match = frontmatterMatch(text);
     if (!match) return {data: {}, end: 0, bom: text.startsWith('\uFEFF') ? '\uFEFF' : ''};
     const data = parseYaml(match[2]) || {};
     if (typeof data !== 'object' || Array.isArray(data)) throw Error('笔记属性应为键值形式，请先检查 YAML');
@@ -19501,6 +19505,26 @@ const VRNoteMix = (() => {
     const level = target.level + (target.kind === 'category' && placement === 'inside' ? 1 : 0);
     return roots.every(root => rows.slice(root.start, root.end).every(row => row.level + level - root.row.level <= (row.kind === 'note' ? 7 : 6)));
   }
+  // Horizontal Table Mix motion changes depth without reparenting stationary headings.
+  function planHeadingDrop(rows, roots, target, placement, shift = 0) {
+    const targetIndex = rows.indexOf(target);
+    const moving = new Set(roots.flatMap(root => rows.slice(root.start, root.end)));
+    const remaining = rows.filter(row => !moving.has(row));
+    if (!roots.length || targetIndex < 0 || ![-1, 0, 1].includes(shift)) return null;
+    const self = moving.has(target);
+    if (self && (!shift || !roots.some(root => root.row === target))) return null;
+    const desired = target.level + (shift || Number(placement === 'inside'));
+    const max = roots.reduce((limit, root) => rows.slice(root.start, root.end).reduce((cap, row) => Math.min(cap, 6 + root.row.level - row.level), limit), 6);
+    if (desired < 1 || desired > max) return null;
+    const boundary = !self && placement === 'before' ? targetIndex : subtreeEnd(rows, targetIndex);
+    let at = rows.slice(0, boundary).reduce((count, row) => count + Number(!moving.has(row)), 0);
+    if (shift) {
+      // An outdent belongs after any remaining children of the old parent.
+      if (shift < 0) while (at < remaining.length && remaining[at].level > desired) at++;
+      if ((remaining[at]?.level ?? 1) > desired || desired > (remaining[at - 1]?.level ?? 0) + 1) return null;
+    }
+    return {remaining, at, level: desired};
+  }
   function dropRows(rows, selected, target, requestedPlacement = 'before', dataMode = false) {
     const roots = selectedRoots(rows, selected);
     const targetId = typeof target === 'string' ? target : target?.id;
@@ -19508,13 +19532,11 @@ const VRNoteMix = (() => {
     const moving = new Set(roots.flatMap(root => rows.slice(root.start, root.end)));
     const targetIndexBefore = rows.findIndex(row => row.id === targetId);
     const targetBefore = targetIndexBefore >= 0 ? rows[targetIndexBefore] : null;
-    if (!roots.length || !targetBefore || moving.has(targetBefore)) return false;
+    if (!roots.length || !targetBefore) return false;
     if (targetBefore.kind === 'heading') {
-      const level = targetBefore.level + Number(placement === 'inside');
-      if (roots.some(root => rows.slice(root.start, root.end).some(row => row.level + level - root.row.level > 6))) return false;
-      const remaining = rows.filter(row => !moving.has(row));
-      const targetIndex = remaining.indexOf(targetBefore);
-      const at = placement === 'before' ? targetIndex : subtreeEnd(remaining, targetIndex);
+      const plan = planHeadingDrop(rows, roots, targetBefore, placement, typeof target === 'object' ? target.shift : 0);
+      if (!plan) return false;
+      const {remaining, at, level} = plan;
       const block = [];
       for (const root of roots) {
         const delta = level - root.row.level;
@@ -19524,6 +19546,7 @@ const VRNoteMix = (() => {
       rows.splice(0, rows.length, ...remaining);
       return true;
     }
+    if (moving.has(targetBefore)) return false;
     const destinationCategory = rowCategoryPath(rows, targetIndexBefore);
     const movingCategories = roots.some(root => root.row.kind === 'category');
     const block = rows.filter(row => moving.has(row));
@@ -19596,7 +19619,7 @@ const VRNoteMix = (() => {
     const header = old.slice(0, meta.end || meta.bom.length);
     return header + (meta.end && !header.endsWith('\n') ? eol : '') + lines.join(eol) + eol;
   }
-  function pureCatalogText(text, path) {
+  function catalogConfig(text, path) {
     if (path.startsWith('attachments/') || path.startsWith('VaultRelay-Transfer/') || path.split('/').pop() !== '总目录.md') return null;
     const start = text.indexOf(START), end = text.indexOf(END, start);
     if (start < 0 || end < start) return null;
@@ -19604,7 +19627,11 @@ const VRNoteMix = (() => {
     if (!source) return null;
     const config = JSON.parse(source[1]);
     if (catalogPath(safeFolder(config.folder)) !== path || !Array.isArray(config.layout)) return null;
-    return formatCatalog(config, text);
+    return config;
+  }
+  function pureCatalogText(text, path) {
+    const config = catalogConfig(text,path);
+    return config === null ? null : formatCatalog(config,text);
   }
   async function normalizeCatalog(vault, file) {
     if (file?.extension !== 'md' || file.name !== '总目录.md' || isObsidianConfigPath(vault, file.path)) return;
@@ -19651,8 +19678,7 @@ const VRNoteMix = (() => {
       for (const file of vault.getMarkdownFiles()) void changed(file);
     });
   }
-  function outline(text) {
-    const meta = frontmatter(text);
+  function outline(text, meta = frontmatter(text)) {
     const lines = text.match(/[^\n]*\n|[^\n]+$/g) || [];
     const starts = [];
     let offset = 0, fence = null, comment = false;
@@ -20193,6 +20219,7 @@ const VRNoteMix = (() => {
         const view = doc?.defaultView;
         const clearDropMarker = () => {
           markedTarget?.element.classList.remove('is-drop-target', 'is-drop-before', 'is-drop-after', 'is-drop-inside');
+          if (markedTarget?.level !== undefined) markedTarget.element.style?.removeProperty('--vr-heading-drop-offset');
           markedTarget = null;
         };
         const clearDrag = () => {
@@ -20208,7 +20235,9 @@ const VRNoteMix = (() => {
         const locateDropTarget = event => {
           const bounds = scrollAreas.length ? this.scrollBounds(scrollAreas[0]) : {top: 0, bottom: view.innerHeight};
           const y = Math.max(bounds.top + 2, Math.min(bounds.bottom - 2, event.clientY));
-          const hit = doc?.elementFromPoint?.(event.clientX, y);
+          const listRect = this.list.getBoundingClientRect();
+          const x = dataMode ? event.clientX : Math.max(listRect.left + 1, Math.min(listRect.right - 1, event.clientX));
+          const hit = doc?.elementFromPoint?.(x, y);
           if (!hit || !this.list.contains(hit)) return null;
           let candidate = hit.closest('[data-note-mix-id]');
           if (!candidate) {
@@ -20222,7 +20251,7 @@ const VRNoteMix = (() => {
           }
           if (!candidate) return null;
           const id = candidate.getAttribute('data-note-mix-id');
-          if (!id || excluded.has(id)) return null;
+          if (!id || (dataMode && excluded.has(id))) return null;
           const targetRow = this.rowById.get(id);
           if (!targetRow) return null;
           const rect = candidate.firstElementChild.getBoundingClientRect();
@@ -20231,9 +20260,17 @@ const VRNoteMix = (() => {
           const movingCategory = roots.some(root => root.row.kind === 'category');
           let placement = position < .5 ? 'before' : 'after';
           if (!dataMode) {
+            const dx = event.clientX - start.x;
+            const shift = Math.abs(dx) >= 28 ? Math.sign(dx) : 0;
             placement = position < .25 ? 'before' : position > .75 ? 'after' : 'inside';
-            const level = targetRow.level + Number(placement === 'inside');
-            if (roots.some(root => this.rows.slice(root.start, root.end).some(item => item.level + level - root.row.level > 6))) return null;
+            const plan = planHeadingDrop(this.rows, roots, targetRow, placement, shift);
+            if (!plan) return null;
+            const next = plan.remaining.slice(plan.at).find(item => this.renderedCards.has(item.id));
+            const previous = plan.remaining.slice(0, plan.at).findLast(item => this.renderedCards.has(item.id));
+            const marker = placement === 'before' && next ? next : previous || next;
+            if (!marker) return null;
+            return {id, placement, shift, level: plan.level, markerLevel: marker.level,
+              markerPlacement: marker === next ? 'before' : 'after', element: this.renderedCards.get(marker.id)};
           }
           if (targetRow.kind === 'category' && !movingCategory) placement = 'inside';
           if (movingCategory && targetRow.uncategorized) placement = 'before';
@@ -20250,10 +20287,12 @@ const VRNoteMix = (() => {
           return {id, placement, element: candidate};
         };
         const showDropMarker = target => {
-          if (target?.element === markedTarget?.element && target?.placement === markedTarget?.placement) return;
+          if (target?.element === markedTarget?.element && target?.placement === markedTarget?.placement
+            && target?.markerPlacement === markedTarget?.markerPlacement && target?.level === markedTarget?.level) return;
           clearDropMarker();
           if (!target) return;
-          target.element.classList.add('is-drop-target', 'is-drop-' + target.placement);
+          if (target.level !== undefined) target.element.style?.setProperty('--vr-heading-drop-offset', String(target.level - target.markerLevel));
+          target.element.classList.add('is-drop-target', 'is-drop-' + (target.markerPlacement || target.placement));
           markedTarget = target;
         };
         const edgeScrollStep = () => {
@@ -20324,7 +20363,7 @@ const VRNoteMix = (() => {
           const shouldDrop = armed && moved, target = shouldDrop ? locateDropTarget(event) : null;
           clearDrag();
           if (suppressClick) setTimeout(() => { suppressClick = false; }, 0);
-          if (target) this.drop({id: target.id, placement: target.placement});
+          if (target) this.drop({id: target.id, placement: target.placement, shift: target.shift});
           else if (shouldDrop) this.renderList();
         };
         for (const source of [drag, title]) {
@@ -20671,6 +20710,8 @@ const VRNoteMix = (() => {
     };
     plugin.register?.(()=>{
       disposed=true;delete plugin._vrNoteProperties;
+      for (const modal of plugin._vrNoteSearchModals || []) modal.close();
+      delete plugin._vrNoteSearchModals;
       for(const view of views)view.containerEl?.classList?.remove('vr-note-properties-hidden','vr-note-properties-visible','vr-managed-catalog');
     });
     const attach=view=>{
@@ -20679,6 +20720,7 @@ const VRNoteMix = (() => {
       views.add(view);
       applyProperties(view);
       const actions=[
+        view.addAction('search','搜索笔记与附件',()=>void VRNoteSearch.open(plugin,view).catch(notify)),
         view.addAction('paperclip','插入附件',()=>void VRBatchAttachments.openPicker(plugin,view,view.editor)),
         view.addAction('list-tree','生成或编辑 Table Mix',()=>openTable(plugin,view.file||plugin.app.workspace?.getActiveFile?.())),
         view.addAction('zoom-in','页面缩放',()=>{
@@ -20712,10 +20754,278 @@ const VRNoteMix = (() => {
   const render = Panel.prototype.render;
   Panel.prototype.render = function(...args) { return render.apply(this,args); };
 
-  return {frontmatter, setProperties, categoryParts, validOrder, dataRows, assignCategories, moveRows, dropRows,
-    catalogText, pureCatalogText, normalizeCatalog, withCatalogCleanupPaused, installPureCatalogs, outline, outlineText, commit, loadData, openData, openDataCatalog, openTable, renderTable, renderDataCatalog, install, installExplorerOrder, installNoteActions, openGeneralSettings, MixModal, placeInCategory};
+  return {frontmatter, frontmatterEnd, setProperties, categoryParts, validOrder, dataRows, assignCategories, moveRows, dropRows, planHeadingDrop,
+    catalogText, catalogConfig, pureCatalogText, normalizeCatalog, withCatalogCleanupPaused, installPureCatalogs, outline, outlineText, commit, loadData, openData, openDataCatalog, openTable, renderTable, renderDataCatalog, install, installExplorerOrder, installNoteActions, openGeneralSettings, MixModal, placeInCategory};
 })();
 
+
+/* Local, on-demand search. The PDF text reader is provided by Obsidian itself. */
+const VRNoteSearch = (() => {
+  const TEXT_TYPES = new Set(['txt', 'md', 'markdown', 'csv', 'tsv', 'log', 'json', 'xml', 'yaml', 'yml']);
+  const MAX_PDF_BYTES = 32 * 1024 * 1024, MAX_TEXT_BYTES = 4 * 1024 * 1024, MAX_PDF_PAGES = 200;
+  const MAX_GROUPS = 100, MAX_HITS_PER_KIND = 6;
+  const normalize = value => value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
+  const pathAllowed = (vault, path) => !!path && !/^VaultRelay-Transfer(?:\/|$)/i.test(path) && !isObsidianConfigPath(vault, path);
+  const isMarkdown = file => /^(?:md|markdown)$/i.test(file?.extension || '');
+  const isAttachmentPath = path => /^attachments\//i.test(path);
+  const abort = signal => { if (signal?.aborted) throw Error('搜索已取消'); };
+  const add = (parent, tag, text, cls) => parent.createEl(tag, {text, cls});
+
+  function isCatalog(text, path) {
+    // Invalid or partially edited index text must not prevent searching an ordinary note.
+    try { return VRNoteMix.catalogConfig(text, path) !== null; }
+    catch (_) { return false; }
+  }
+  function excerpt(text, query) {
+    const value = text.normalize('NFKC').replace(/\s+/g, ' ').trim();
+    const at = value.toLowerCase().indexOf(query);
+    if (at < 0) return null;
+    const from = Math.max(at - 32, 0), to = Math.min(value.length, Math.max(from + 130, at + query.length));
+    return (from > 0 ? '…' : '') + value.slice(from, to) + (to < value.length ? '…' : '');
+  }
+  function attachmentFiles(app, note, owned) {
+    const {vault, metadataCache} = app, result = new Map();
+    let folder;
+    try { folder = VRBatchAttachments.attachmentFolderForNote(note.path); } catch (_) {}
+    const addFile = file => {
+      if (!file?.extension || !pathAllowed(vault, file.path) || file.path === note.path) return;
+      // Ordinary links to other notes are not attachments and do not recurse.
+      if (isMarkdown(file) && !isAttachmentPath(file.path)) return;
+      result.set(file.path, file);
+    };
+    for (const file of owned.get(folder) || []) addFile(file);
+    for (const target of Object.keys(metadataCache?.resolvedLinks?.[note.path] || {})) addFile(vault.getAbstractFileByPath(target));
+    return result.values();
+  }
+  function groupOwned(vault) {
+    const owned = new Map();
+    for (const file of vault.getFiles?.() || []) {
+      if (!isAttachmentPath(file.path)) continue;
+      const parts = file.path.split('/');
+      for (let index = 1; index < parts.length - 1; index++) {
+        if (!/\.md$/i.test(parts[index])) continue;
+        const key = parts.slice(0, index + 1).join('/');
+        const list = owned.get(key);
+        if (list) list.push(file);
+        else owned.set(key, [file]);
+        break;
+      }
+    }
+    return owned;
+  }
+  async function pdfMatches(vault, file, query, signal) {
+    if (typeof OBS.loadPdfJs !== 'function') throw Error('当前宿主没有 PDF 文本接口');
+    const lib = await OBS.loadPdfJs();
+    abort(signal);
+    const data = new Uint8Array(await vault.readBinary(file));
+    abort(signal);
+    if (data.length > MAX_PDF_BYTES) return {hits: [], limited: true};
+    // No rendering, remote resources or document-supplied JavaScript.
+    const host = globalThis.window?.location;
+    const local = host && ['app:', 'capacitor:', 'http:', 'https:'].includes(host.protocol)
+      ? new URL('/lib/pdfjs/', host.href).href : null;
+    const task = lib.getDocument({
+      data, isEvalSupported: false, enableXfa: false, stopAtErrors: true,
+      disableAutoFetch: true, useSystemFonts: false,
+      ...(local ? {cMapUrl: local + 'cmaps/', cMapPacked: true, standardFontDataUrl: local + 'standard_fonts/'} : {}),
+    });
+    let cleanup;
+    const destroy = () => { if (!cleanup) cleanup = Promise.resolve().then(() => task.destroy()).catch(() => {}); return cleanup; };
+    signal?.addEventListener('abort', destroy, {once: true});
+    const hits = [];
+    try {
+      const doc = await task.promise;
+      for (let n = 1; n <= Math.min(doc.numPages, MAX_PDF_PAGES); n++) {
+        abort(signal);
+        const page = await doc.getPage(n);
+        try {
+          const content = await page.getTextContent();
+          const line = content.items.map(item => (item.str || '') + (item.hasEOL ? '\n' : '')).join('');
+          const snippet = excerpt(line, query);
+          if (snippet !== null) hits.push({kind: '附件正文', path: file.path, name: file.name, page: n, snippet});
+          if (hits.length >= 3) break;
+        } finally { page.cleanup?.(); }
+      }
+      return {hits, limited: doc.numPages > MAX_PDF_PAGES};
+    } finally {
+      signal?.removeEventListener('abort', destroy);
+      await destroy();
+    }
+  }
+  async function matchAttachment(vault, file, query, signal) {
+    const ext = file.extension.toLowerCase(), hits = [];
+    if (normalize(file.name).includes(query)) hits.push({kind: '附件名称', path: file.path, name: file.name});
+    let limited = false, failed = false;
+    try {
+      if (ext === 'pdf') {
+        if (file.stat?.size > MAX_PDF_BYTES) limited = true;
+        else {
+          const found = await pdfMatches(vault, file, query, signal);
+          hits.push(...found.hits); limited = found.limited;
+        }
+      } else if (TEXT_TYPES.has(ext)) {
+        if (file.stat?.size > MAX_TEXT_BYTES) limited = true;
+        else {
+          const text = await (vault.cachedRead ? vault.cachedRead(file) : vault.read(file));
+          const snippet = excerpt(text, query);
+          if (snippet !== null) hits.push({kind: '附件正文', path: file.path, name: file.name, snippet});
+        }
+      }
+    } catch (_) { abort(signal); failed = true; }
+    return {hits, limited, failed};
+  }
+  function noteMatches(file, text, query) {
+    const hits = [];
+    if (normalize(file.basename || file.name).includes(query)) hits.push({kind: '笔记名称', path: file.path});
+    const end = VRNoteMix.frontmatterEnd(text);
+    const model = VRNoteMix.outline(text, {end}), headingLines = new Map();
+    const countLines = value => (value.match(/\n/g) || []).length;
+    let line = countLines(model.prefix);
+    for (const item of model.rows) {
+      headingLines.set(line, item.title);
+      if (!/^ {0,3}#{1,6}(?:[ \t]|$)/.test(item.rawHeading)) headingLines.set(line + 1, null);
+      line += countLines(item.rawHeading) + countLines(item.body);
+    }
+    const lines = text.split(/\r?\n/), propertyEnd = countLines(text.slice(0, end));
+    let headings = 0, body = 0;
+    for (let i = propertyEnd; i < lines.length && (headings < MAX_HITS_PER_KIND || body < MAX_HITS_PER_KIND); i++) {
+      const title = headingLines.get(i);
+      if (headingLines.has(i)) {
+        if (title && headings < MAX_HITS_PER_KIND && excerpt(title, query) !== null) {
+          hits.push({kind: '标题', path: file.path, line: i, snippet: excerpt(title, query)}); headings++;
+        }
+      } else if (body < MAX_HITS_PER_KIND) {
+        const snippet = excerpt(lines[i], query);
+        if (snippet !== null) { hits.push({kind: '正文', path: file.path, line: i, snippet}); body++; }
+      }
+    }
+    return hits;
+  }
+  async function search(app, scope, keyword, {signal, onProgress, activeText} = {}) {
+    const query = normalize(keyword).trim(), {vault} = app;
+    const result = {groups: [], unreadable: 0, limited: 0, truncated: false};
+    if (!query) return result;
+    abort(signal);
+    const owned = groupOwned(vault), files = scope
+      ? [scope]
+      : vault.getMarkdownFiles().filter(file => !isAttachmentPath(file.path)).slice().sort((a,b) => a.path.localeCompare(b.path));
+    const inspected = new Map();
+    for (let index = 0; index < files.length; index++) {
+      abort(signal);
+      if (index % 20 === 0) {
+        onProgress?.(index, files.length);
+        // Yield for mobile UI and cancel even if the vault read cache is warm.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        abort(signal);
+      }
+      const file = files[index];
+      if (!isMarkdown(file) || !pathAllowed(vault, file.path)) continue;
+      let text;
+      try { text = activeText?.(file) ?? await (vault.cachedRead ? vault.cachedRead(file) : vault.read(file)); }
+      catch (_) { result.unreadable++; continue; }
+      if (isCatalog(text, file.path)) continue;
+      const hits = noteMatches(file, text, query);
+      let attachmentHits = 0;
+      for (const attachment of attachmentFiles(app, file, owned)) {
+        abort(signal);
+        let matched = inspected.get(attachment.path);
+        if (!matched) {
+          matched = await matchAttachment(vault, attachment, query, signal);
+          inspected.set(attachment.path, matched);
+          if (matched.limited) result.limited++;
+          if (matched.failed) result.unreadable++;
+        }
+        const remaining = MAX_HITS_PER_KIND * 2 - attachmentHits;
+        hits.push(...matched.hits.slice(0, remaining)); attachmentHits += Math.min(matched.hits.length, remaining);
+        if (matched.hits.length > remaining) result.truncated = true;
+      }
+      if (hits.length) {
+        if (result.groups.length === MAX_GROUPS) { result.truncated = true; break; }
+        result.groups.push({file, hits});
+      }
+    }
+    abort(signal);
+    return result;
+  }
+  async function openResult(app, hit, newTab = false) {
+    const file = app.vault.getAbstractFileByPath(hit.path);
+    if (!file?.extension || !pathAllowed(app.vault, file.path)) throw Error('文件已移动或删除');
+    if (hit.page) return app.workspace.openLinkText(hit.path + '#page=' + hit.page, '', newTab);
+    const leaf = app.workspace.getLeaf(newTab ? 'tab' : false);
+    const state = Number.isInteger(hit.line) ? {eState: {line: hit.line}} : undefined;
+    return leaf.openFile(file, state);
+  }
+  async function open(plugin, view) {
+    const app = plugin.app, file = view?.file;
+    if (!isMarkdown(file) || !pathAllowed(app.vault, file.path)) throw Error('请先打开一篇笔记或 Data Mix 总目录');
+    const path = file.path;
+    const activeText = target => view.file?.path === target.path && view.getMode?.() === 'source'
+      ? view.editor?.getValue?.() : undefined;
+    const managed = file.name === '总目录.md' && isCatalog(activeText(file) ?? await app.vault.read(file), path);
+    if (view.file?.path !== path) throw Error('笔记已切换，请重新打开搜索');
+    const scope = managed ? null : file;
+    let current = null, closed = false;
+    const modal = new OBS.Modal(app);
+    modal.modalEl.addClass('vr-note-mix-search');
+    modal.setTitle?.(managed ? '搜索所有笔记' : '搜索当前笔记');
+    add(modal.contentEl, 'p', scope ? '范围：' + (file.basename || file.name) : '范围：当前知识库的所有笔记');
+    const form = add(modal.contentEl, 'form', undefined, 'vr-note-mix-search-form');
+    const input = add(form, 'input'); input.type = 'search'; input.maxLength = 160;
+    input.placeholder = '笔记名称、标题、正文或附件'; input.setAttribute('aria-label', '搜索关键词');
+    const submit = add(form, 'button', '搜索'); submit.type = 'submit';
+    const cancel = add(form, 'button', '停止'); cancel.type = 'button'; cancel.hidden = true;
+    const status = add(modal.contentEl, 'p', '在本机搜索，不会修改笔记或总目录。');
+    status.setAttribute('role', 'status');
+    const list = add(modal.contentEl, 'div', undefined, 'vr-note-mix-search-results');
+    const link = (parent, label, hit) => {
+      const button = add(parent, 'a', label, 'internal-link');
+      button.href = '#';
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        void openResult(app, hit, event.ctrlKey || event.metaKey).then(() => modal.close()).catch(error => new OBS.Notice(error.message));
+      });
+    };
+    const cancelSearch = () => {
+      current?.abort(); current = null; cancel.hidden = true;
+    };
+    cancel.addEventListener('click', () => { cancelSearch(); status.textContent = '搜索已停止。'; });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      cancelSearch(); list.replaceChildren();
+      const keyword = input.value.trim();
+      if (!keyword) { status.textContent = '请输入搜索关键词。'; return; }
+      const run = new AbortController(); current = run; cancel.hidden = false;
+      status.textContent = '正在搜索…';
+      try {
+        const found = await search(app, scope, keyword, {signal: run.signal, activeText,
+          onProgress: (count, total) => { if (current === run) status.textContent = '正在搜索 · ' + count + ' / ' + total; }});
+        if (current !== run || closed) return;
+        status.textContent = (found.groups.length ? '找到 ' + found.groups.length + ' 篇笔记。' : '没有匹配结果。') +
+          (found.truncated ? ' 部分结果未显示，请用更具体的关键词。' : '') +
+          (found.unreadable ? ' ' + found.unreadable + ' 个文件的内容未能读取。' : '') +
+          (found.limited ? ' ' + found.limited + ' 个附件超出全文搜索限制。' : '');
+        for (const group of found.groups) {
+          const section = add(list, 'section'), heading = add(section, 'strong');
+          link(heading, group.file.path, {path: group.file.path});
+          const items = add(section, 'ul');
+          for (const hit of group.hits) {
+            const label = hit.kind + (hit.name ? ' · ' + hit.name : '') + (hit.page ? ' · 第 ' + hit.page + ' 页' : '') +
+              (hit.snippet ? ' · ' + hit.snippet : '');
+            link(add(items, 'li'), label, hit);
+          }
+        }
+      } catch (error) {
+        if (current === run && !closed) status.textContent = '搜索失败：' + error.message;
+      } finally { if (current === run) cancelSearch(); }
+    });
+    const modals = plugin._vrNoteSearchModals ||= new Set();
+    modals.add(modal);
+    modal.onClose = () => { closed = true; cancelSearch(); modals.delete(modal); };
+    modal.open(); input.focus?.();
+    return modal;
+  }
+  return {search, open, openResult, pdfMatches};
+})();
 
 /* Batch attachment insertion and image saving for Markdown notes. */
 const VRBatchAttachments = (() => {
@@ -20733,7 +21043,8 @@ const VRBatchAttachments = (() => {
   function isImageFile(file) { return !!file && !Array.isArray(file.children) && IMAGE_EXTENSIONS.has(extensionOf(file)); }
   function attachmentLink(app,file,sourcePath){
     const ext=extensionOf(file);
-    const generated=app.fileManager?.generateMarkdownLink?.(file,sourcePath);
+    const label=!IMAGE_EXTENSIONS.has(ext) && file.name && !/[\[\]|\r\n]/.test(file.name) ? '📎 '+file.name : undefined;
+    const generated=app.fileManager?.generateMarkdownLink?.(file,sourcePath,undefined,label);
     const link=typeof generated==='string'&&generated?generated:'[['+String(file.path).replace(/\\/g,'/')+']]';
     return IMAGE_EXTENSIONS.has(ext)?(link.startsWith('!')?link:'!'+link):(link.startsWith('!')?link.slice(1):link);
   }
@@ -20778,7 +21089,7 @@ const VRBatchAttachments = (() => {
       }catch(error){failed.push({name:file?.name||'未知文件',error:String(error?.message||error)});}
     }
     if(inserted.length){
-      const links=inserted.map(x=>x.link).join('\n');
+      const links=inserted.map(x=>x.link).join('\n\n');
       if(isCurrent())editor.replaceRange(links,cursor);
       else {
         // The picker and file reads can finish after the original view changes notes.
@@ -20973,3 +21284,5 @@ const VRBatchAttachments = (() => {
 })();
 module.exports.__testing.noteMix = VRNoteMix;
 module.exports.__testing.batchAttachments = VRBatchAttachments;
+
+module.exports.__testing.noteSearch = VRNoteSearch;

@@ -44,7 +44,7 @@ async function fixture(desktop, ios, deviceId=A) {
   };
   vault.process = async (file, fn) => h.adapter.write(file.path, fn(await h.adapter.read(file.path)));
   h.p.app.workspace.getLeaf = () => ({openFile: async file => {h.opened = file.path;}});
-  h.p.app.fileManager={generateMarkdownLink:(file)=>'[['+file.path+']]'};
+  h.p.app.fileManager={generateMarkdownLink:(file,_source,_subpath,alias)=>'[['+file.path+(alias?'|'+alias:'')+']]'};
   return {...h, mix: P.__testing.noteMix, attachments:P.__testing.batchAttachments, vault,webShares};
 }
 (async () => {
@@ -78,7 +78,7 @@ async function fixture(desktop, ios, deviceId=A) {
     assert.equal(imported.inserted.length,2,'multiple selected attachments are copied in one operation');
     assert.equal(imported.failed.length,0);
     assert.match(insertedText,/!\[\[attachments\/Attachment source\.md\/photo\.png\]\]/,'images are inserted as embeds in the note-specific folder');
-    assert.match(insertedText,/\[\[attachments\/Attachment source\.md\/slides\.pdf\]\]/,'non-image attachments remain links in the note-specific folder');
+    assert.equal(insertedText,'![[attachments/Attachment source.md/photo.png]]\n\n[[attachments/Attachment source.md/slides.pdf|📎 slides.pdf]]','one blank line between preview and clickable attachment item');
     assert.equal((await h.adapter.read('attachments/Attachment source.md/photo.png')).length,3,'attachment bytes are written through the vault');
     const duplicate=await attachments.copyAndInsert(h.p.app,editor,'Attachment source.md',[{name:'photo.png',arrayBuffer:async()=>new Uint8Array([7,8]).buffer}]);
     assert.equal(duplicate.inserted[0].path,'attachments/Attachment source.md/photo 1.png','a repeated attachment receives a unique filename');
@@ -321,7 +321,7 @@ async function fixture(desktop, ios, deviceId=A) {
     }};
     h.p.app.workspace.iterateAllLeaves=visit=>visit({view});
     const nativeAction=view.addAction('book','阅读视图',()=>{});
-    const expected=['阅读视图','插入附件','生成或编辑 Table Mix','页面缩放','一般设置'];
+    const expected=['阅读视图','搜索笔记与附件','插入附件','生成或编辑 Table Mix','页面缩放','一般设置'];
     for(let cycle=0;cycle<2;cycle++){
       mix.installNoteActions(h.p);
       h.workspaceEvents.get('active-leaf-change')({view});

@@ -1276,7 +1276,24 @@
 /* In Live Preview, leave room for Obsidian's own code-block edit icon. */
 .cm-embed-block .vr-note-mix-data-catalog > .vr-note-mix-toc-header { padding-inline-end:38px; }
 
-.vr-note-mix-compact [data-note-mix-kind="heading"] { padding-inline-start:calc(var(--note-mix-level,0) * 8px); }
 .vr-note-mix-compact [data-note-mix-kind="heading"] .vr-note-mix-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .vr-note-mix-compact .vr-note-mix-chapter .vr-note-mix-title { font-weight:700; color:var(--text-error); }
 .vr-note-mix-compact [data-note-mix-kind="heading"].is-drop-inside > .vr-note-mix-row-head { background:var(--background-modifier-hover); }
+
+/* Modest indents for catalog subcategories and Table Mix headings. */
+.vr-note-mix-compact [data-note-mix-kind="category"] { padding-inline-start:min(calc(var(--note-mix-level,0) * 12px), 48px); }
+.vr-note-mix-compact [data-note-mix-kind="note"] { padding-inline-start:min(calc(var(--note-mix-level,0) * 12px), 60px); }
+.vr-note-mix-compact { --vr-heading-indent:28px; }
+@media (max-width:700px) { .vr-note-mix-compact { --vr-heading-indent:20px; } }
+.vr-note-mix-compact [data-note-mix-kind="heading"] { margin-inline-start:0; padding-inline-start:calc(var(--note-mix-level,0) * var(--vr-heading-indent)); }
+.vr-note-mix-compact [data-note-mix-kind="heading"].is-drop-target > .vr-note-mix-row-head::after {
+  inset-inline-start:calc(var(--vr-heading-drop-offset,0) * var(--vr-heading-indent));
+}
+.vr-note-mix-toc-row { padding-inline-start:calc(var(--note-mix-level,0) * 18px); }
+.vr-note-mix-data-category,.vr-note-mix-data-link-row { padding-inline-start:min(calc(var(--note-mix-level,0) * 18px), 108px); }
+.vr-note-mix-search-form { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.vr-note-mix-search-form input { flex:1 1 180px; min-width:0; }
+.vr-note-mix-search-results { max-height:55vh; overflow:auto; overflow-wrap:anywhere; }
+.vr-note-mix-search-results section { padding-block:8px; border-block-start:1px solid var(--background-modifier-border); }
+.vr-note-mix-search-results ul { margin-block:4px; padding-inline-start:1.5em; }
+.vr-note-mix-search-results li { margin-block:6px; }
