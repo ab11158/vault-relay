@@ -21037,11 +21037,15 @@ const VRNoteSearch = (() => {
 
 /* Local image editing; the note link and attachment path are not rewritten. */
 const VRImageEdit = (() => {
-  const formats = {png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg'};
   const MAX_BYTES = 24 * 1024 * 1024, MAX_SIDE = 8192, MAX_PIXELS = 16000000;
   const editors = new WeakMap();
-  const mimeFor = file => Object.hasOwn(formats, String(file?.extension || '').toLowerCase())
-    ? formats[file.extension.toLowerCase()] : '';
+  function mimeFor(file) {
+    // Same extension detection as Save Image; don't depend on newer WebView built-ins.
+    const ext = VRBatchAttachments.extensionOf(file);
+    if(ext==='png')return 'image/png';
+    if(ext==='jpg'||ext==='jpeg')return 'image/jpeg';
+    return '';
+  }
   const canEdit = (vault,file) => !!(file?.path && !Array.isArray(file.children) && mimeFor(file) &&
     file.path.split('/').every(part=>part && !part.startsWith('.') && !/[\\:\x00-\x1f]/.test(part)) &&
     !/^VaultRelay-Transfer(?:\/|$)/i.test(file.path) && !isObsidianConfigPath(vault,file.path));
@@ -21541,7 +21545,7 @@ const VRBatchAttachments = (() => {
     input.addEventListener('change',async()=>{const files=Array.from(input.files||[]);cleanup();if(!files.length)return;try{const result=await copyAndInsert(plugin.app,editor,sourcePath,files,()=>view.file?.path===sourcePath&&view.editor===editor);const count=result.inserted.length;if(result.failed.length)new Notice('已插入 '+count+' 个附件；'+result.failed.length+' 个失败：'+result.failed.map(x=>x.name+'（'+x.error+'）').join('；'),10000);else new Notice('已插入 '+count+' 个附件',5000);}catch(error){new Notice('插入附件失败：'+String(error?.message||error),8000);}}, {once:true});
     input.addEventListener('cancel',cleanup,{once:true});input.click();
   }
-  return {openPicker,copyAndInsert,attachmentLink,attachmentFolderForNote,isImageFile,imagesInFolder,isAttachmentFolder,addFileMenuItems,openEmbeddedImageMenu,saveImages,saveImagesAndroid,shareImagesWeb,resolveEmbeddedImage};
+  return {openPicker,copyAndInsert,attachmentLink,attachmentFolderForNote,extensionOf,isImageFile,imagesInFolder,isAttachmentFolder,addFileMenuItems,openEmbeddedImageMenu,saveImages,saveImagesAndroid,shareImagesWeb,resolveEmbeddedImage};
 })();
 module.exports.__testing.noteMix = VRNoteMix;
 module.exports.__testing.batchAttachments = VRBatchAttachments;

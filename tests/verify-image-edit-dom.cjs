@@ -7,8 +7,8 @@ for(const name of [process.env.VAULT_RELAY_PLAYWRIGHT,'playwright'].filter(Boole
 if(!playwright)throw Error('请设置 VAULT_RELAY_PLAYWRIGHT 指向已安装的 Playwright');
 const root=path.resolve(__dirname,'..');
 const bundle=fs.readFileSync(path.join(root,'main.js'),'utf8');
-const start=bundle.indexOf('const VRImageEdit = (() => {'),end=bundle.indexOf('/* Batch attachment insertion',start);
-const source=bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;';
+const start=bundle.indexOf('const VRImageEdit = (() => {'),end=bundle.indexOf('module.exports.__testing.noteMix =',start);
+const source=bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;window.attachments=VRBatchAttachments;';
 (async()=>{
  const edge='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
  const executablePath=process.env.VAULT_RELAY_BROWSER||(fs.existsSync(edge)?edge:undefined);
@@ -42,6 +42,17 @@ const source=bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;';
     };
    });
    await page.addScriptTag({content:source});
+   // Older WebViews can provide the menu APIs without Object.hasOwn. Register both actions.
+   const menuTitles=await page.evaluate(()=>{
+    const saved=Object.hasOwn;delete Object.hasOwn;
+    try{
+     const names=[], menu={addItem(fn){fn({setTitle(title){names.push(title);return this;},setIcon(){return this;},setSection(){return this;},onClick(){}});}};
+     attachments.addFileMenuItems(plugin,menu,{name:'test.JPG',path:'资料/附件/test.JPG'});
+     return names;
+    }finally{if(saved)Object.defineProperty(Object,'hasOwn',{value:saved,configurable:true,writable:true});}
+   });
+   assert.deepEqual(menuTitles,['保存图片','编辑图片'],'the existing JPG save entry and the edit entry both appear in the old attachment folder');
+
    const editor=page.locator('.vr-image-edit');
    const open=async()=>{await page.evaluate(()=>{imageEdit.open(plugin,file);});await editor.getByRole('status').filter({hasText:'100 × 60'}).waitFor();};
    const btn=text=>editor.getByRole('button',{name:text,exact:true});

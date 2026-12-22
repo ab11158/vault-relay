@@ -1,7 +1,7 @@
 {
   "id": "vault-relay-mix",
   "name": "Vault Relay Mix",
-  "version": "9.29.0",
+  "version": "9.29.1",
   "minAppVersion": "1.5.0",
   "description": "Sync notes and attachments with reviewed ZIPs, organize catalogs and outlines, search locally, and edit image attachments.",
   "author": "Vault Relay",
