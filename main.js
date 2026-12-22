@@ -20723,6 +20723,7 @@ const VRNoteMix = (() => {
       disposed=true;delete plugin._vrNoteProperties;
       for (const modal of plugin._vrNoteSearchModals || []) modal.close();
       delete plugin._vrNoteSearchModals;
+      VRImageEdit.closeAll(plugin);
       for(const view of views)view.containerEl?.classList?.remove('vr-note-properties-hidden','vr-note-properties-visible','vr-managed-catalog');
     });
     const attach=view=>{
@@ -21034,6 +21035,245 @@ const VRNoteSearch = (() => {
   return {search, open, openResult, pdfMatches, canSearch};
 })();
 
+/* Local image editing; the note link and attachment path are not rewritten. */
+const VRImageEdit = (() => {
+  const formats = {png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg'};
+  const MAX_BYTES = 24 * 1024 * 1024, MAX_SIDE = 8192, MAX_PIXELS = 16000000;
+  const editors = new WeakMap();
+  const mimeFor = file => Object.hasOwn(formats, String(file?.extension || '').toLowerCase())
+    ? formats[file.extension.toLowerCase()] : '';
+  const canEdit = (vault,file) => !!(file?.path && !Array.isArray(file.children) && mimeFor(file) &&
+    file.path.split('/').every(part=>part && !part.startsWith('.') && !/[\\:\x00-\x1f]/.test(part)) &&
+    !/^VaultRelay-Transfer(?:\/|$)/i.test(file.path) && !isObsidianConfigPath(vault,file.path));
+  const bytes = raw => new Uint8Array(raw);
+  const same = (a,b) => a.length === b.length && a.every((value,i)=>value===b[i]);
+  function dimensions(width,height) {
+    if(!width || !height || width>MAX_SIDE || height>MAX_SIDE || width*height>MAX_PIXELS)
+      throw Error('图片尺寸超过编辑上限（1600 万像素、单边 8192 像素）');
+    return {width,height};
+  }
+  function inspect(raw,mime) {
+    const b = bytes(raw), view = new DataView(b.buffer,b.byteOffset,b.byteLength);
+    if(!b.length || b.length>MAX_BYTES)throw Error('图片文件为空或超过 24 MiB');
+    if(mime==='image/png' && b.length>=33 && [137,80,78,71,13,10,26,10].every((value,i)=>b[i]===value)
+        && view.getUint32(8)===13 && view.getUint32(12)===0x49484452){
+      const size=dimensions(view.getUint32(16),view.getUint32(20));
+      for(let at=8;at+12<=b.length;){
+        const length=view.getUint32(at),type=view.getUint32(at+4),next=at+12+length;
+        if(next>b.length)break;
+        if(type===0x6163544c)throw Error('不支持覆盖动态 PNG，原图未改动');
+        if(type===0x49454e44 && length===0)return size;
+        at=next;
+      }
+    }else if(mime==='image/jpeg' && b[0]===255 && b[1]===216){
+      for(let at=2;at+4<=b.length && b[at++]===255;){
+        while(b[at]===255)at++;
+        const marker=b[at++];
+        if(marker===0xda || marker===0xd9 || at+2>b.length)break;
+        const length=view.getUint16(at);
+        if(length<2 || at+length>b.length)break;
+        if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker) && length>=8)
+          return dimensions(view.getUint16(at+5),view.getUint16(at+3));
+        at+=length;
+      }
+    }
+    throw Error('图片损坏或文件内容与扩展名不符');
+  }
+  const initial = (width,height) => ({width,height,matrix:[1,0,0,1,0,0]});
+  function transform(state,op,region) {
+    const {width,height,matrix:[a,b,c,d,e,f]}=state;
+    if(op==='left')return {width:height,height:width,matrix:[b,-a,d,-c,f,width-e]};
+    if(op==='right')return {width:height,height:width,matrix:[-b,a,-d,c,height-f,e]};
+    if(op==='flip')return {width,height,matrix:[-a,b,-c,d,width-e,f]};
+    const {x,y,w,h}=region || {};
+    if(op!=='crop' || ![x,y,w,h].every(Number.isInteger) || x<0 || y<0 || w<1 || h<1 || x+w>width || y+h>height)
+      throw Error('请在图内选择有效的裁剪区域');
+    return {width:w,height:h,matrix:[a,b,c,d,e-x,f-y]};
+  }
+  function paint(canvas,image,state,scale=1) {
+    canvas.width=Math.max(1,Math.round(state.width*scale));canvas.height=Math.max(1,Math.round(state.height*scale));
+    const ctx=canvas.getContext('2d');
+    if(!ctx || ctx.isContextLost?.())throw Error('设备无法处理这张图片');
+    const sx=canvas.width/state.width,sy=canvas.height/state.height;
+    const [a,b,c,d,e,f]=state.matrix;
+    ctx.setTransform(a*sx,b*sy,c*sx,d*sy,e*sx,f*sy);ctx.drawImage(image,0,0);
+    ctx.setTransform(1,0,0,1,0,0);
+    return ctx;
+  }
+  function guardedFile(plugin,file,path) {
+    const vault=plugin.app.vault;
+    if(!canEdit(vault,file))throw Error('只能编辑知识库内的 PNG 或 JPEG 图片');
+    if(file.path!==path || vault.getAbstractFileByPath(path)!==file)throw Error('原图已移动、删除或替换，请重新打开编辑');
+    VR601.physical(plugin,path);
+    if(file.stat?.size>MAX_BYTES)throw Error('图片文件超过 24 MiB');
+    return vault;
+  }
+  const isImporting = p => p.engine?.busy || p.engine?.publishing || p.engine?._v606Applying || p._dataMixImporting || p._v611Recovering || p._v70Sealing;
+  async function overwrite(plugin,file,path,original,output,state,ready) {
+    const {width,height}=inspect(output,mimeFor(file));
+    if(width!==state.width || height!==state.height)throw Error('导出尺寸不符，原图未改动');
+    const vault=guardedFile(plugin,file,path);
+    if(isImporting(plugin))throw Error('同步或导入正在进行，请结束后再保存');
+    if(!same(bytes(await vault.readBinary(file)),bytes(original)))throw Error('原图在编辑期间已被修改，请重新打开编辑');
+    guardedFile(plugin,file,path);
+    if(!ready())return false;
+    if(isImporting(plugin))throw Error('同步或导入正在进行，请结束后再保存');
+    await vault.modifyBinary(file,bytes(output).buffer);
+    return true;
+  }
+  function refreshImages(app,file) {
+    const fresh=app.vault.getResourcePath?.(file);
+    if(!fresh)return;
+    const resource=value=>String(value||'').split(/[?#]/)[0];
+    const match=resource(fresh);
+    // Obsidian does not always rebuild an already rendered attachment on modify.
+    app.workspace?.iterateAllLeaves?.(leaf=>{
+      for(const image of leaf.view?.containerEl?.querySelectorAll('img[src]')||[]) {
+        if(resource(image.src)!==match)continue;
+        image.src=image.src===fresh ? match+'?vr-image='+Date.now() : fresh;
+      }
+    });
+  }
+  function decode(doc,raw,mime) {
+    const win=doc.defaultView, url=win.URL.createObjectURL(new win.Blob([raw],{type:mime}));
+    const image=doc.createElement('img');
+    const pending=new Promise((resolve,reject)=>{
+      image.onload=()=>resolve(image);image.onerror=()=>reject(Error('无法解码此图片，原图未改动'));
+      image.src=url;
+    });
+    return pending.finally(()=>win.URL.revokeObjectURL(url));
+  }
+  async function encode(doc,image,state,mime) {
+    const canvas=doc.createElement('canvas');
+    try{
+      paint(canvas,image,state);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,mime,.94));
+      if(!blob || blob.type!==mime)throw Error('当前设备无法按原格式导出，原图未改动');
+      if(blob.size>MAX_BYTES)throw Error('导出图片超过 24 MiB，原图未改动');
+      return blob.arrayBuffer();
+    }finally{canvas.width=canvas.height=1;}
+  }
+
+  function open(plugin,file) {
+    const path=file?.path, vault=guardedFile(plugin,file,path),mime=mimeFor(file);
+    let active=editors.get(plugin);
+    if(!active){active=new Map();editors.set(plugin,active);}
+    if(active.has(path))return;
+    const modal=new OBS.Modal(plugin.app), root=modal.contentEl, doc=root.ownerDocument;
+    modal.setTitle('编辑图片');
+    modal.modalEl.addClass('vr-image-edit');
+    root.createEl('p',{text:path,cls:'vr-image-edit-path'});
+    root.createEl('p',{text:'仅在点「保存并覆盖」时替换原图。所有引用此图的笔记都会显示新版，不保留副本；图像的拍摄信息等元数据可能不保留。'});
+    const status=root.createEl('p',{text:'正在读取图片…',cls:'vr-image-edit-status'});
+    status.setAttribute('role','status');
+    const controls=root.createEl('div',{cls:'vr-image-edit-buttons'});
+    const canvas=root.createEl('canvas',{cls:'vr-image-edit-canvas'});
+    canvas.setAttribute('role','img');canvas.setAttribute('aria-label','图片预览，拖动可选择裁剪区域');
+    const cropPanel=root.createEl('div',{cls:'vr-image-edit-crop'});
+    cropPanel.createEl('p',{text:'拖动预览框选裁剪区域，也可填写像素坐标。'});
+    const fields=cropPanel.createEl('div',{cls:'vr-image-edit-fields'});
+    const inputs=['左边距','上边距','保留宽度','保留高度'].map((label,i)=>{
+      const field=fields.createEl('label',{text:label}), input=field.createEl('input',{type:'number'});
+      input.min=i<2?'0':'1';input.step='1';input.setAttribute('aria-label',label);
+      return input;
+    });
+    const cropButtons=cropPanel.createEl('div',{cls:'vr-image-edit-buttons'});
+    const footer=root.createEl('div',{cls:'vr-image-edit-buttons'});
+    let closed=false, saving=false, image, raw, base, state, region, drag;
+    const button=(parent,text,onClick)=>{
+      const button=parent.createEl('button',{text});button.type='button';
+      button.addEventListener('click',onClick);return button;
+    };
+    const update=()=>{
+      const pending=!!region, disabled=!state || saving;
+      for(const item of editing)item.disabled=disabled || pending;
+      for(const input of inputs)input.disabled=disabled;
+      crop.disabled=disabled || !pending || !!drag; clear.disabled=disabled || !pending;
+      reset.disabled=disabled || (!pending && !changed());
+      save.disabled=disabled || pending || !changed();
+      cancel.disabled=saving;
+    };
+    const changed=()=>state && (state.width!==base.width || state.height!==base.height || state.matrix.some((n,i)=>n!==base.matrix[i]));
+    const redraw=()=>{
+      if(!state || closed)return;
+      const ctx=paint(canvas,image,state,Math.min(1,920/state.width,520/state.height));
+      if(region){
+        const sx=canvas.width/state.width,sy=canvas.height/state.height;
+        const x=region.x*sx,y=region.y*sy,w=region.w*sx,h=region.h*sy;
+        ctx.fillStyle='rgba(0,0,0,.52)';ctx.beginPath();ctx.rect(0,0,canvas.width,canvas.height);ctx.rect(x,y,w,h);ctx.fill('evenodd');
+        ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(x,y,w,h);
+      }
+      status.textContent=state.width+' × '+state.height+' 像素'+(region?' · 请应用或取消裁剪':'');
+      update();
+    };
+    const setFields=()=>{
+      const {x,y,w,h}=region || {x:0,y:0,w:state.width,h:state.height};
+      inputs.forEach((input,i)=>{input.value=String([x,y,w,h][i]);input.max=String([state.width-1,state.height-1,state.width,state.height][i]);});
+    };
+    const afterChange=()=>{region=null;drag=null;setFields();redraw();};
+    const editing=[['向左旋转 90°','left'],['向右旋转 90°','right'],['水平翻转','flip']].map(([label,op])=>
+      button(controls,label,()=>{if(state&&!saving&&!region){state=transform(state,op);afterChange();}}));
+    const reset=button(controls,'重置',()=>{if(state&&!saving){state=base;afterChange();}});
+    const crop=button(cropButtons,'应用裁剪',()=>{if(state&&!saving&&region&&!drag){state=transform(state,'crop',region);afterChange();}});
+    const clear=button(cropButtons,'取消框选',()=>{if(state&&!saving)afterChange();});
+    const cancel=button(footer,'取消',()=>modal.close());
+    const save=button(footer,'保存并覆盖',async()=>{
+      if(closed||saving||region||!changed())return;
+      saving=true;update();status.textContent='正在保存…';
+      try{
+        const output=await encode(doc,image,state,mime);
+        if(await overwrite(plugin,file,path,raw,output,state,()=>!closed)){
+          try{refreshImages(plugin.app,file);}catch(error){console.error('Vault Relay image preview refresh',error);}
+          new OBS.Notice('已覆盖原图');modal.close();
+        }
+      }catch(error){if(!closed)status.textContent='保存失败：'+String(error.message||error);}
+      finally{saving=false;if(closed)active.delete(path);else update();}
+    });
+    save.addClass('mod-cta');
+    for(const input of inputs)input.addEventListener('change',()=>{
+      if(!state || saving)return;
+      const [x,y,w,h]=inputs.map(field=>field.valueAsNumber), next={x,y,w,h};
+      try{transform(state,'crop',next);region=next;redraw();}
+      catch(_){setFields();status.textContent='裁剪区域必须在图片边界内，宽高至少 1 像素。';}
+    });
+    const point=event=>{
+      const bounds=canvas.getBoundingClientRect();
+      return {x:Math.max(0,Math.min(state.width,Math.round((event.clientX-bounds.left)*state.width/bounds.width))),
+        y:Math.max(0,Math.min(state.height,Math.round((event.clientY-bounds.top)*state.height/bounds.height)))};
+    };
+    canvas.addEventListener('pointerdown',event=>{
+      if(!state||saving||drag||event.button!==0)return;
+      canvas.setPointerCapture(event.pointerId);
+      drag={id:event.pointerId,start:point(event),prior:region};
+      region=null;redraw();
+    });
+    function select(event){
+      const p=point(event),q=drag.start,x=Math.min(p.x,q.x),y=Math.min(p.y,q.y),w=Math.abs(p.x-q.x),h=Math.abs(p.y-q.y);
+      region=w&&h?{x,y,w,h}:null;
+    }
+    canvas.addEventListener('pointermove',event=>{if(drag?.id===event.pointerId){select(event);setFields();redraw();}});
+    canvas.addEventListener('pointerup',event=>{if(drag?.id===event.pointerId){select(event);drag=null;setFields();redraw();}});
+    const endDrag=event=>{if(drag?.id===event.pointerId){region=drag.prior;drag=null;setFields();redraw();}};
+    canvas.addEventListener('pointercancel',endDrag);canvas.addEventListener('lostpointercapture',endDrag);
+    modal.onClose=()=>{closed=true;if(!saving)active.delete(path);canvas.width=canvas.height=1;};
+    active.set(path,modal);
+    try{update();modal.open();}catch(error){active.delete(path);throw error;}
+    void (async()=>{
+      raw=await vault.readBinary(file);
+      inspect(raw,mime);
+      if(closed)return;
+      image=await decode(doc,raw,mime);
+      if(closed)return;
+      const {width,height}=dimensions(image.naturalWidth,image.naturalHeight);
+      base=state=initial(width,height);
+      afterChange();
+    })().catch(error=>{if(!closed){state=null;update();status.textContent=String(error.message||error);}});
+    return modal;
+  }
+  function closeAll(plugin){for(const modal of editors.get(plugin)?.values()||[])modal.close();editors.delete(plugin);}
+  return {canEdit,open,closeAll};
+})();
+
 /* Batch attachment insertion and image saving for Markdown notes. */
 const VRBatchAttachments = (() => {
   const {Notice}=OBS;
@@ -21216,7 +21456,7 @@ const VRBatchAttachments = (() => {
     if(!OBS.Platform?.isIosApp)return saveImagesAndroid(plugin.app,chosen,globalThis.Capacitor?.Plugins?.Filesystem);
     return shareImagesWeb(plugin.app,chosen);
   }
-  const savedMenus=new WeakSet(),nativeFileMenus=new WeakSet();
+  const savedMenus=new WeakSet(),editedMenus=new WeakSet(),nativeFileMenus=new WeakSet();
   function addSaveMenuItem(plugin,menu,title,files) {
     if(savedMenus.has(menu))return;
     savedMenus.add(menu);
@@ -21226,9 +21466,17 @@ const VRBatchAttachments = (() => {
       item.onClick(()=>void saveImages(plugin,typeof files==='function'?files():files).catch(error=>new Notice('图片保存失败：'+String(error?.message||error),8000)));
     });
   }
+  function addEditMenuItem(plugin,menu,file) {
+    if(editedMenus.has(menu)||!VRImageEdit.canEdit(plugin.app.vault,file))return;
+    editedMenus.add(menu);
+    menu.addItem(item=>{
+      item.setTitle('编辑图片').setIcon('crop');item.setSection?.('action');
+      item.onClick(()=>{try{VRImageEdit.open(plugin,file);}catch(error){new Notice(String(error.message||error),8000);}});
+    });
+  }
   function addFileMenuItems(plugin,menu,file) {
     nativeFileMenus.add(menu);
-    if(isImageFile(file))addSaveMenuItem(plugin,menu,'保存图片',[file]);
+    if(isImageFile(file)){addSaveMenuItem(plugin,menu,'保存图片',[file]);addEditMenuItem(plugin,menu,file);}
     if(isAttachmentFolder(file))addSaveMenuItem(plugin,menu,'保存所有图片',()=>imagesInFolder(plugin.app,file));
   }
   function openEmbeddedImageMenu(plugin,event,view) {
@@ -21236,18 +21484,24 @@ const VRBatchAttachments = (() => {
     if(!image||!view.containerEl?.contains?.(image))return;
     const file=resolveEmbeddedImage(plugin.app,image,view.file?.path||'');
     if(!file||!isImageFile(file)||typeof OBS.Menu!=='function')return;
+    // Do not enable destructive editing based only on an alt label or a guessed link.
+    const resource=value=>String(value||'').split(/[?#]/)[0];
+    const displayed=resource(image.currentSrc||image.src||image.getAttribute?.('src'));
+    const editable=displayed && displayed===resource(plugin.app.vault.getResourcePath?.(file));
     // Reuse the host's event menu so image and file actions remain available.
     if(typeof OBS.Menu.forEvent==='function'){
       const menu=OBS.Menu.forEvent(event);
       addSaveMenuItem(plugin,menu,'保存图片',[file]);
+      if(editable)addEditMenuItem(plugin,menu,file);
       return Promise.resolve().then(()=>{
-        if(!nativeFileMenus.has(menu))plugin.app.workspace.handleLinkContextMenu?.(menu,file.path,view.file?.path||'');
+        if(editable&&!nativeFileMenus.has(menu))plugin.app.workspace.handleLinkContextMenu?.(menu,file.path,view.file?.path||'');
       });
     }
     event.preventDefault();
     const menu=new OBS.Menu(plugin.app);
-    plugin.app.workspace.handleLinkContextMenu?.(menu,file.path,view.file?.path||'');
+    if(editable)plugin.app.workspace.handleLinkContextMenu?.(menu,file.path,view.file?.path||'');
     addSaveMenuItem(plugin,menu,'保存图片',[file]);
+    if(editable)addEditMenuItem(plugin,menu,file);
     menu.showAtMouseEvent(event);
   }
   function cleanLinkpath(value) {
@@ -21257,17 +21511,17 @@ const VRBatchAttachments = (() => {
   }
   function resolveEmbeddedImage(app,image,sourcePath) {
     const anchor=image.closest?.('a');
+    const source=String(image.currentSrc||image.src||image.getAttribute?.('src')||'').split(/[?#]/)[0];
+    const matchesResource=file=>String(app.vault.getResourcePath?.(file)||'').split(/[?#]/)[0]===source;
     const candidates=[image.getAttribute?.('data-href'),anchor?.getAttribute?.('data-href'),anchor?.getAttribute?.('href'),image.getAttribute?.('alt')];
     for(const candidate of candidates){
       const link=cleanLinkpath(candidate);
       if(!link||/^[a-z]+:\/\//i.test(link))continue;
       const found=app.metadataCache?.getFirstLinkpathDest?.(link,sourcePath);
-      if(found&&isImageFile(found))return found;
+      if(found&&isImageFile(found)&&(!source||matchesResource(found)))return found;
     }
-    const source=String(image.currentSrc||image.getAttribute?.('src')||image.src||'').split(/[?#]/)[0];
     if(!source)return null;
-    return (app.vault.getFiles?.()||[]).find(file=>isImageFile(file)&&
-      String(app.vault.getResourcePath?.(file)||'').split(/[?#]/)[0]===source)||null;
+    return (app.vault.getFiles?.()||[]).find(file=>isImageFile(file)&&matchesResource(file))||null;
   }
   async function openPicker(plugin,view,editor){
     if(!view||!editor)view=plugin.app.workspace?.getActiveViewOfType?.(OBS.MarkdownView)||view;
@@ -21293,3 +21547,5 @@ module.exports.__testing.noteMix = VRNoteMix;
 module.exports.__testing.batchAttachments = VRBatchAttachments;
 
 module.exports.__testing.noteSearch = VRNoteSearch;
+
+module.exports.__testing.imageEdit = VRImageEdit;

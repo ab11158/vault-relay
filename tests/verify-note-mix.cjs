@@ -303,15 +303,18 @@ async function fixture(desktop, ios, deviceId=A) {
     assert.deepEqual(attachmentFolderMenu.map(item=>item.title),['打开总目录分类与排序','保存所有图片'],'attachment folder menu offers a bulk image save action');
     const imageMenu=[];
     h.workspaceEvents.get('file-menu')({addItem(fn){const item={setTitle(value){this.title=value;return this;},setIcon(){return this;},setSection(value){this.section=value;return this;},onClick(fn){this.callback=fn;return this;}};fn(item);imageMenu.push(item);}}, {path:'attachments/Attachment source.md/photo.png',name:'photo.png',extension:'png',parent:{path:'attachments/Attachment source.md'}});
-    assert.equal(imageMenu.at(-1).title,'保存图片','individual image context menu offers single-image save');
+    assert.deepEqual(imageMenu.slice(-2).map(item=>item.title),['保存图片','编辑图片'],'single-image menu offers both save and edit');
     h.p.app.metadataCache={getFirstLinkpathDest:link=>h.p.app.vault.getAbstractFileByPath('attachments/Attachment source.md/'+link)};
-    const embeddedImage={closest:()=>null,getAttribute:key=>key==='alt'?'photo.png':null};
+    h.p.app.vault.getResourcePath=file=>'app://vault/'+file.path;
+    const embeddedImage={currentSrc:'app://vault/attachments/Attachment source.md/photo.png?v=1',closest:()=>null,getAttribute:key=>key==='alt'?'photo.png':null};
+    assert.equal(attachments.resolveEmbeddedImage(h.p.app,{...embeddedImage,currentSrc:'https://example.invalid/photo.png'},'Attachment source.md'),null,'external image with a matching alt cannot target a local attachment');
     let prevented=false;
     await attachments.openEmbeddedImageMenu(h.p,{target:{closest:()=>embeddedImage},preventDefault(){prevented=true;},stopPropagation(){}},{containerEl:{contains:target=>target===embeddedImage},file:{path:'Attachment source.md'}});
     assert(prevented,'embedded image context menu suppresses the browser menu');
-    assert.deepEqual(openedMenus.at(-1).items.map(item=>item.title),['复制图片','保存图片'],'embedded image save preserves existing host actions');
+    assert.deepEqual(openedMenus.at(-1).items.map(item=>item.title),['复制图片','保存图片','编辑图片'],'embedded image save preserves existing host actions');
     attachments.addFileMenuItems(h.p,openedMenus.at(-1),h.p.app.vault.getAbstractFileByPath('attachments/Attachment source.md/photo.png'));
     assert.equal(openedMenus.at(-1).items.filter(item=>item.title==='保存图片').length,1,'native file-menu and image hooks share one save action');
+    assert.equal(openedMenus.at(-1).items.filter(item=>item.title==='编辑图片').length,1,'each menu has only one edit action');
     const cleanup=[],actions=[];
     h.p.register=dispose=>cleanup.push(dispose);
     const view={getViewType:()=> 'markdown',addAction(icon,title,callback){
