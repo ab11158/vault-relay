@@ -8,7 +8,8 @@ if(!playwright)throw Error('请设置 VAULT_RELAY_PLAYWRIGHT 指向已安装的 
 const root=path.resolve(__dirname,'..');
 const bundle=fs.readFileSync(path.join(root,'main.js'),'utf8');
 const start=bundle.indexOf('const VRImageEdit = (() => {'),end=bundle.indexOf('module.exports.__testing.noteMix =',start);
-const source=bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;window.attachments=VRBatchAttachments;';
+const paths=bundle.slice(bundle.indexOf('const VRAttachmentPaths = (() => {'),bundle.indexOf('const VRNoteMix = (() => {'));
+const source=paths+bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;window.attachments=VRBatchAttachments;';
 (async()=>{
  const edge='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
  const executablePath=process.env.VAULT_RELAY_BROWSER||(fs.existsSync(edge)?edge:undefined);
@@ -52,6 +53,29 @@ const source=bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;window.atta
     }finally{if(saved)Object.defineProperty(Object,'hasOwn',{value:saved,configurable:true,writable:true});}
    });
    assert.deepEqual(menuTitles,['保存图片','编辑图片'],'the existing JPG save entry and the edit entry both appear in the old attachment folder');
+   await page.evaluate(()=>{
+    OBS.Platform={isDesktopApp:false,isIosApp:false};
+    const photos=['attachments/根.md/根图片.jpg','甲/attachments/笔记.md/单张.jpg','甲/attachments/笔记.md/下层/第二张.png','甲/attachments/笔记.md/文档.pdf','乙/attachments/另一篇.md/不应保存.jpg'];
+    plugin.app.vault.getFiles=()=>photos.map(path=>({path,name:path.split('/').at(-1),extension:path.split('.').at(-1)}));
+    window.gallery=[];
+    window.Capacitor={Plugins:{Filesystem:{writeFile:async entry=>gallery.push(entry.path)}}};
+    window.triggerSave=path=>{
+     const folder={path,children:[]};let run;
+     attachments.addFileMenuItems(plugin,{addItem(fn){fn({setTitle(){return this;},setIcon(){return this;},setSection(){return this;},onClick(cb){run=cb;}});}},folder);
+     if(!run)throw Error('Folder does not offer save');run();
+    };
+   });
+   await page.evaluate(()=>triggerSave('attachments'));
+   await page.getByText(/中的 1 张图片/).waitFor();
+   assert.equal(await page.evaluate(()=>gallery.length),0);
+   await page.getByRole('button',{name:'取消',exact:true}).click();
+   assert.equal(await page.evaluate(()=>gallery.length),0);
+   await page.evaluate(()=>triggerSave('甲/attachments'));
+   await page.getByText(/中的 2 张图片/).waitFor();
+   await page.getByRole('button',{name:'确认保存',exact:true}).click();
+   await page.waitForFunction(()=>gallery.length===2);
+   assert.deepEqual(await page.evaluate(()=>gallery.map(name=>name.split('-').at(-1)).sort()),['单张.jpg','第二张.png'].sort());
+   assert.equal(await page.evaluate(()=>writes.length),0,'saving images never writes their vault originals');
 
    const editor=page.locator('.vr-image-edit');
    const open=async()=>{await page.evaluate(()=>{imageEdit.open(plugin,file);});await editor.getByRole('status').filter({hasText:'100 × 60'}).waitFor();};

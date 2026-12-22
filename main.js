@@ -19305,6 +19305,26 @@ module.exports.__testing.v761={vault:VR761Vault,upload:VR761Upload};
 module.exports.__testing.v78={dialogs:VR78Dialogs};
 
 // Note management shares the same Vault API implementation on desktop and mobile.
+const VRAttachmentPaths = (() => {
+  const isCanonicalName=name=>/^attachments$/i.test(name);
+  const isLegacyName=name=>name==='附件';
+  const isContainerName=name=>isCanonicalName(name)||isLegacyName(name);
+  const parents=path=>String(path||'').split('/').slice(0,-1);
+  const inAttachments=path=>parents(path).some(isCanonicalName);
+  const isAttachmentFile=path=>parents(path).some(isContainerName);
+  function forNote(sourcePath) {
+    const parts=String(sourcePath||'').replace(/\\/g,'/').split('/');
+    if(!sourcePath || /^[a-z]:/i.test(sourcePath) || parts.some(part=>!part||part==='.'||part==='..'))
+      throw Error('笔记路径无效，无法创建附件文件夹');
+    const noteName=parts.pop();
+    if(!/\.md$/i.test(noteName))throw Error('当前文件不是 Markdown 笔记');
+    if(parts.some(isCanonicalName))throw Error('请从正式笔记插入附件，不要在附件文件夹里套建附件目录');
+    const scope=parts.shift();
+    return [...(scope?[scope]:[]),'attachments',...parts,noteName].join('/');
+  }
+  return {isContainerName,inAttachments,isAttachmentFile,forNote};
+})();
+
 const VRNoteMix = (() => {
   const {Modal, Notice, parseYaml, stringifyYaml} = OBS;
   const START = '<!-- vault-relay:data-mix:start -->';
@@ -19620,7 +19640,7 @@ const VRNoteMix = (() => {
     return header + (meta.end && !header.endsWith('\n') ? eol : '') + lines.join(eol) + eol;
   }
   function catalogConfig(text, path) {
-    if (path.startsWith('attachments/') || path.startsWith('VaultRelay-Transfer/') || path.split('/').pop() !== '总目录.md') return null;
+    if (VRAttachmentPaths.inAttachments(path) || path.startsWith('VaultRelay-Transfer/') || path.split('/').pop() !== '总目录.md') return null;
     const start = text.indexOf(START), end = text.indexOf(END, start);
     if (start < 0 || end < start) return null;
     const source = /```data-mix\r?\n([^\r\n]+)\r?\n```/.exec(text.slice(start, end));
@@ -19808,7 +19828,7 @@ const VRNoteMix = (() => {
     const notes = [], originals = new Map();
     for (const file of vault.getMarkdownFiles()) {
       if (file.path === path || folder && !file.path.startsWith(folder + '/')) continue;
-      if (file.path.startsWith('attachments/') || file.path.startsWith('VaultRelay-Transfer/') || isObsidianConfigPath(vault, file.path)) continue;
+      if (VRAttachmentPaths.inAttachments(file.path) || file.path.startsWith('VaultRelay-Transfer/') || isObsidianConfigPath(vault, file.path)) continue;
       const text = await vault.read(file);
       if (text.includes(START) && text.includes(END)) continue;
       const meta = frontmatter(text).data, order = Number(meta['顺序']);
@@ -20776,7 +20796,7 @@ const VRNoteSearch = (() => {
   const pathAllowed = (vault, path) => !!path && !/^VaultRelay-Transfer(?:\/|$)/i.test(path) && !isObsidianConfigPath(vault, path);
   const isMarkdown = file => /^(?:md|markdown)$/i.test(file?.extension || '');
   const canSearch = (app,file) => isMarkdown(file) && pathAllowed(app.vault,file.path);
-  const isAttachmentPath = path => /^attachments\//i.test(path);
+  const isAttachmentPath = VRAttachmentPaths.inAttachments;
   const abort = signal => { if (signal?.aborted) throw Error('搜索已取消'); };
   const add = (parent, tag, text, cls) => parent.createEl(tag, {text, cls});
 
@@ -20802,7 +20822,9 @@ const VRNoteSearch = (() => {
       if (isMarkdown(file) && !isAttachmentPath(file.path)) return;
       result.set(file.path, file);
     };
-    for (const file of owned.get(folder) || []) addFile(file);
+    for (const path of new Set([folder, 'attachments/'+note.path])){
+      for (const file of owned.get(path) || []) addFile(file);
+    }
     for (const target of Object.keys(metadataCache?.resolvedLinks?.[note.path] || {})) addFile(vault.getAbstractFileByPath(target));
     return result.values();
   }
@@ -20811,7 +20833,8 @@ const VRNoteSearch = (() => {
     for (const file of vault.getFiles?.() || []) {
       if (!isAttachmentPath(file.path)) continue;
       const parts = file.path.split('/');
-      for (let index = 1; index < parts.length - 1; index++) {
+      const container=parts.findIndex(name=>/^attachments$/i.test(name));
+      for (let index = container+1; index < parts.length - 1; index++) {
         if (!/\.md$/i.test(parts[index])) continue;
         const key = parts.slice(0, index + 1).join('/');
         const list = owned.get(key);
@@ -21347,20 +21370,21 @@ const VRBatchAttachments = (() => {
   }
   function isImageFile(file) { return !!file && !Array.isArray(file.children) && IMAGE_EXTENSIONS.has(extensionOf(file)); }
   function attachmentLink(app,file,sourcePath){
-    const ext=extensionOf(file);
-    const label=!IMAGE_EXTENSIONS.has(ext) && file.name && !/[\[\]|\r\n]/.test(file.name) ? '📎 '+file.name : undefined;
+    const image=IMAGE_EXTENSIONS.has(extensionOf(file));
+    const label=image?'':'📎 '+file.name;
     const generated=app.fileManager?.generateMarkdownLink?.(file,sourcePath,undefined,label);
-    const link=typeof generated==='string'&&generated?generated:'[['+String(file.path).replace(/\\/g,'/')+']]';
-    return IMAGE_EXTENSIONS.has(ext)?(link.startsWith('!')?link:'!'+link):(link.startsWith('!')?link.slice(1):link);
+    const path=file.path;
+    const prefix=image?'!':'';
+    // Keep links unambiguous when another attachment with the same name is added later.
+    if((!generated||/^!?\[\[/.test(generated))&&!/[\[\]|#%]/.test(path)){
+      return prefix+'[['+path+(label?'|'+label:'')+']]';
+    }
+    const parentDepth=sourcePath.split('/').length-1;
+    const fromNote=parentDepth?'../'.repeat(parentDepth):'./';
+    const encoded=path.split('/').map(part=>encodeURIComponent(part).replace(/[()]/g,char=>char==='('? '%28':'%29')).join('/');
+    return prefix+'['+label.replace(/[\\\[\]]/g,'\\$&')+']('+fromNote+encoded+')';
   }
-  function attachmentFolderForNote(sourcePath) {
-    const parts=String(sourcePath||'').replace(/\\/g,'/').split('/');
-    if(!sourcePath || (String(sourcePath).startsWith('/') || /^[a-z]:/i.test(String(sourcePath))) || parts.some(part=>!part||part==='.'||part==='..'))
-      throw Error('笔记路径无效，无法创建附件文件夹');
-    const noteName=parts.pop();
-    if(!/\.md$/i.test(noteName))throw Error('当前文件不是 Markdown 笔记');
-    return ['attachments',...parts,noteName].join('/');
-  }
+  const attachmentFolderForNote = VRAttachmentPaths.forNote;
   async function uniqueAttachmentPath(vault,folder,name) {
     const safeName=String(name||'').replace(/[\\/\u0000-\u001f]/g,'_').trim();
     if(!safeName||safeName==='.'||safeName==='..')throw Error('附件文件名无效');
@@ -21383,6 +21407,7 @@ const VRBatchAttachments = (() => {
     if(!isCurrent())throw Error('笔记已切换，请回到原笔记后插入附件');
     const chosen=Array.from(files||[]);if(!chosen.length)return {inserted:[],failed:[]};
     const cursor=editor.getCursor(),vault=app.vault,inserted=[],failed=[];
+    assertVaultContentDestination(vault,folder);
     await VR761Vault.folders(vault,folder);
     for(const file of chosen){
       try{
@@ -21417,7 +21442,7 @@ const VRBatchAttachments = (() => {
       .sort((a,b)=>a.path.localeCompare(b.path));
   }
   function isAttachmentFolder(folder) {
-    return !!folder?.path&&Array.isArray(folder.children)&&folder.path.startsWith('attachments/');
+    return !!folder?.path&&Array.isArray(folder.children)&&folder.path.split('/').some(VRAttachmentPaths.isContainerName);
   }
   function imageMimeType(file) { return IMAGE_MIME_TYPES[extensionOf(file)]||'application/octet-stream'; }
   function imageBytesToBase64(bytes) {
@@ -21514,14 +21539,37 @@ const VRBatchAttachments = (() => {
     if(!OBS.Platform?.isIosApp)return saveImagesAndroid(plugin.app,chosen,globalThis.Capacitor?.Plugins?.Filesystem);
     return shareImagesWeb(plugin.app,chosen);
   }
+  function confirmFolderImages(plugin,folder,files) {
+    const modal=new OBS.Modal(plugin.app);
+    modal.setTitle?.('保存所有图片');
+    const path=folder.path, names=files.map(file=>file.path);
+    modal.contentEl.createEl('p',{text:'保存「'+(folder.name||path.split('/').at(-1))+'」及其子文件夹中的 '+files.length+' 张图片？原图不会移动。'});
+    const controls=modal.contentEl.createEl('div',{cls:'vr-image-edit-buttons'});
+    const cancel=controls.createEl('button',{text:'取消'});cancel.type='button';
+    const confirm=controls.createEl('button',{text:'确认保存'});confirm.type='button';confirm.addClass('mod-cta');
+    cancel.addEventListener('click',()=>modal.close());
+    confirm.addEventListener('click',()=>{
+      if(confirm.disabled)return;
+      confirm.disabled=true;
+      const current=imagesInFolder(plugin.app,path);
+      modal.close();
+      if(current.length!==names.length||current.some((file,i)=>file.path!==names[i])){new Notice('文件夹内容已变化，请重新选择「保存所有图片」。',7000);return;}
+      void saveImages(plugin,current).catch(error=>new Notice('图片保存失败：'+String(error?.message||error),8000));
+    });
+    modal.open();return modal;
+  }
   const savedMenus=new WeakSet(),editedMenus=new WeakSet(),nativeFileMenus=new WeakSet();
-  function addSaveMenuItem(plugin,menu,title,files) {
+  function addSaveMenuItem(plugin,menu,title,files,container) {
     if(savedMenus.has(menu))return;
     savedMenus.add(menu);
     menu.addItem(item=>{
       item.setTitle(title).setIcon('image');
       item.setSection?.('action');
-      item.onClick(()=>void saveImages(plugin,typeof files==='function'?files():files).catch(error=>new Notice('图片保存失败：'+String(error?.message||error),8000)));
+      item.onClick(()=>{
+        const chosen=typeof files==='function'?files():files;
+        if(container&&chosen.length)confirmFolderImages(plugin,container,chosen);
+        else void saveImages(plugin,chosen).catch(error=>new Notice('图片保存失败：'+String(error?.message||error),8000));
+      });
     });
   }
   function addEditMenuItem(plugin,menu,file) {
@@ -21535,7 +21583,10 @@ const VRBatchAttachments = (() => {
   function addFileMenuItems(plugin,menu,file) {
     nativeFileMenus.add(menu);
     if(isImageFile(file)){addSaveMenuItem(plugin,menu,'保存图片',[file]);addEditMenuItem(plugin,menu,file);}
-    if(isAttachmentFolder(file))addSaveMenuItem(plugin,menu,'保存所有图片',()=>imagesInFolder(plugin.app,file));
+    if(isAttachmentFolder(file)&&!isObsidianConfigPath(plugin.app.vault,file.path)&&!/^VaultRelay-Transfer(?:\/|$)/i.test(file.path)){
+      const container=VRAttachmentPaths.isContainerName(file.path.split('/').at(-1)) ? file : null;
+      addSaveMenuItem(plugin,menu,'保存所有图片',()=>imagesInFolder(plugin.app,file),container);
+    }
   }
   function openEmbeddedImageMenu(plugin,event,view) {
     const image=event.target?.closest?.('img');
@@ -21615,7 +21666,7 @@ const VRAttachmentConsolidation = (() => {
   const catalog=name=>/^总目录\.(md|markdown)$/i.test(name||'');
   const markdown=file=>/\.(md|markdown)$/i.test(file.path);
   const internal=(vault,path)=>isObsidianConfigPath(vault,path) || /^VaultRelay-Transfer(?:\/|$)/i.test(path);
-  const canonical=path=>/^attachments(?:\/|$)/i.test(path);
+  const canonical=VRAttachmentPaths.inAttachments;
   const legacy=path=>path.split('/').slice(0,-1).includes('附件');
   const running=new WeakSet();
   function protectedFiles(plugin) {
@@ -21640,7 +21691,18 @@ const VRAttachmentConsolidation = (() => {
     const {vault,metadataCache}=plugin.app;
     if(!metadataCache?.resolvedLinks)throw Error('笔记链接尚未就绪，请等待 Obsidian 完成索引后重试');
     const files=vault.getFiles(),fileByPath=new Map(files.map(file=>[file.path,file]));
-    const candidates=files.filter(file=>legacy(file.path)&&!canonical(file.path)&&!internal(vault,file.path));
+    // A folder already in the correct scope is not a migration source, even for unlinked files.
+    const settledFolders=new Set();
+    for(const file of files){
+      if(!markdown(file)||legacy(file.path)||canonical(file.path)||internal(vault,file.path)||catalog(file.name))continue;
+      try{settledFolders.add(fold(VRAttachmentPaths.forNote(file.path)));}catch(_){}
+    }
+    const settled=path=>{
+      const parts=path.split('/');
+      for(let i=1;i<parts.length;i++)if(settledFolders.has(fold(parts.slice(0,i).join('/'))))return true;
+      return false;
+    };
+    const candidates=files.filter(file=>VRAttachmentPaths.isAttachmentFile(file.path)&&!internal(vault,file.path)&&!settled(file.path));
     const byAttachment=new Map(candidates.map(file=>[file.path,new Set()]));
     for(const [path,links] of Object.entries(metadataCache.resolvedLinks)){
       if(!fileByPath.has(path))continue;
@@ -21744,7 +21806,7 @@ const VRAttachmentConsolidation = (() => {
     const result=plan(plugin),modal=new OBS.Modal(plugin.app);
     modal.setTitle?.('归并旧附件');
     const root=modal.contentEl;
-    root.createEl('p',{text:'将当前知识库中归属明确的旧附件移动到根目录 attachments，并更新其笔记链接。不覆盖同名文件，不改总目录。'});
+    root.createEl('p',{text:'将归属明确的旧附件移到各笔记所在分库的 attachments；根目录笔记使用根目录 attachments。同步更新笔记链接，不覆盖同名文件，不改总目录。'});
     root.createEl('p',{text:'可归并 '+result.ready+' 项，暂留原位 '+(result.rows.length-result.ready)+' 项。'});
     const controls=root.createEl('div',{cls:'vr-image-edit-buttons'});
     const execute=controls.createEl('button',{text:'确认归并'});execute.type='button';execute.addClass('mod-cta');

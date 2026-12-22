@@ -66,7 +66,7 @@ async function verifyToolbar(h,noteMix,owner,catalog) {
     const P=load(desktop,ios,{browser:!desktop,obsidian:{loadPdfJs}});
     const h=await host(P,A,'Search fixture'),{noteSearch, noteMix}=P.__testing;
     const app=h.p.app,vault=app.vault,owner='甲/检索样本.md',other='乙/另一篇.md';
-    const owned='attachments/'+owner;
+    const owned='甲/attachments/检索样本.md';
     await h.write(owner,'---\nsecret: excluded-frontmatter\n---\n# 标题：检索样本\n正文有检索样本。\n另有普通笔记链接。\n');
     await h.write(other,'# 别处\n这也是检索样本\n');
     await h.write('甲/总目录.md',noteMix.catalogText([],'甲','')+'\n检索样本 copied junk\n');
@@ -81,6 +81,7 @@ async function verifyToolbar(h,noteMix,owner,catalog) {
     await h.write('旧位置/资料.pdf','PDF bytes');
     await h.write('同目录无关联.m4a','检索样本');
     await h.write('attachments/别人的笔记.md/检索样本.txt','unowned attachment');
+    await h.write('attachments/'+owner+'/旧附件.txt','old layout backlink-free marker');
     vault.getFiles=()=>h.files();
     vault.getMarkdownFiles=()=>h.files().filter(f=>f.extension==='md');
     const writes=[];
@@ -104,6 +105,7 @@ async function verifyToolbar(h,noteMix,owner,catalog) {
     assert(hits.some(x=>x.kind==='附件正文'&&x.path==='旧位置/资料.pdf'&&x.page===2));
     assert(!hits.some(x=>x.path?.endsWith('空扫描.pdf')),'scan pages produce no text without OCR');
     assert(!hits.some(x=>x.path===other));
+    assert((await noteSearch.search(app,vault.getAbstractFileByPath(owner),'backlink-free marker')).groups[0].hits.some(x=>x.path.endsWith('旧附件.txt')));
     assert.equal(config.isEvalSupported,false);
     assert(pagesRead>=4&&tasksDestroyed>=2);
     assert.equal((await noteSearch.search(app,vault.getAbstractFileByPath(owner),'excluded-frontmatter')).groups.length,0);
