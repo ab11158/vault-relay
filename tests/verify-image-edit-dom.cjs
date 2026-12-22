@@ -61,6 +61,40 @@ const source=bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;window.atta
    await btn('取消').click();
    assert.equal(await page.evaluate(()=>writes.length),0);
    await open();
+   assert.equal(await editor.locator('.vr-image-edit-path').count(),0);
+   assert(!(await editor.textContent()).includes('不保留副本'),'no descriptive paragraph above image');
+   await btn('裁剪').click();
+   const handles=editor.locator('.vr-image-edit-handle');
+   assert.equal(await handles.count(),8);
+   assert.equal(await editor.locator('.vr-image-edit-handle:visible').count(),8);
+   const axes=[[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
+   const canvas=editor.locator('canvas'), stageBox=await canvas.boundingBox();
+   const coords=async()=>editor.locator('.vr-image-edit-fields input').evaluateAll(inputs=>inputs.map(i=>+i.value));
+   const gesture=async(from,to)=>{
+    if(touch){
+     const cdp=await page.context().newCDPSession(page);
+     await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[from]});
+     await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[to]});
+     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
+    }else{
+     await page.mouse.move(from.x,from.y);await page.mouse.down();await page.mouse.move(to.x,to.y,{steps:4});await page.mouse.up();
+    }
+   };
+   const point=(x,y)=>({x:stageBox.x+x*stageBox.width/100,y:stageBox.y+y*stageBox.height/60});
+   for(const [i,[ax,ay]] of axes.entries()){
+    const [x,y,w,h]=await coords(),px=x+w*(ax+1)/2,py=y+h*(ay+1)/2;
+    const from=point(px,py),to=point(px-4*ax,py-4*ay);
+    await gesture(from,to);
+    assert.deepEqual(await coords(),[x+(ax<0?4:0),y+(ay<0?4:0),w-4*Math.abs(ax),h-4*Math.abs(ay)],name+' shrink anchor '+i);
+    await gesture(to,from);
+    assert.deepEqual(await coords(),[x,y,w,h],name+' expand anchor '+i);
+   }
+   await gesture(point(50,30),point(54,32));
+   assert.deepEqual(await coords(),[14,8,80,48],'drag crop frame without resizing it');
+   await gesture(point(54,32),point(95,57));
+   assert.deepEqual(await coords(),[20,12,80,48],'crop movement clamps at image boundaries');
+   await btn('取消裁剪').click();
+   assert.equal(await editor.locator('.vr-image-edit-handle:visible').count(),0);
    await btn('向右旋转 90°').click();
    await btn('水平翻转').click();
    const box=await editor.locator('canvas').boundingBox();
@@ -101,7 +135,7 @@ const source=bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;window.atta
    assert(await btn('保存并覆盖').isDisabled());assert.equal(await page.evaluate(()=>writes.length),0);
    await page.evaluate(()=>imageEdit.closeAll(plugin));await editor.waitFor({state:'detached'});
    assert.equal(await page.evaluate(()=>imageEdit.canEdit(plugin.app.vault,{path:'appearance.gif',extension:'gif'})),false);
-   console.log('PASS '+name+' image editor: real canvas pixels, rotation, touch/mouse crop, flip, cancel, same path, stale and animated protection, JPEG output');
+   console.log('PASS '+name+' image editor: real canvas pixels, rotation, eight crop handles and move by touch/mouse, flip, cancel, same path, stale and animated protection, JPEG output');
    await page.close();
   }
  }finally{await browser.close();}

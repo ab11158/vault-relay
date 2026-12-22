@@ -1299,11 +1299,20 @@
 .vr-note-mix-search-results li { margin-block:6px; }
 
 .vr-image-edit .modal-content { overflow:auto; }
-.vr-image-edit .modal-content > p { margin-block:6px; }
-.vr-image-edit-path { overflow-wrap:anywhere; color:var(--text-muted); }
-.vr-image-edit-buttons, .vr-image-edit-fields { display:flex; flex-wrap:wrap; gap:6px; margin-block:8px; }
-.vr-image-edit-canvas { display:block; width:auto; height:auto; max-width:100%; max-height:42vh; margin-inline:auto; touch-action:none; cursor:crosshair; background:var(--background-secondary); }
+.vr-image-edit-buttons, .vr-image-edit-fields { display:flex; flex-wrap:wrap; gap:6px; margin-block:6px; }
+.vr-image-edit-tools { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); }
+.vr-image-edit-tools button { min-width:0; padding-inline:2px; }
+.vr-image-edit-stage { position:relative; width:max-content; max-width:100%; margin-inline:auto; overflow:hidden; touch-action:none; cursor:crosshair; }
+.vr-image-edit-canvas { display:block; width:auto; height:auto; max-width:100%; max-height:min(55vh, 55dvh); background:var(--background-secondary); }
+.vr-image-edit-selection { pointer-events:none; position:absolute; box-sizing:border-box; border:1px solid white; box-shadow:0 0 0 9999px #0007, inset 0 0 0 1px #0006; }
+.vr-image-edit-handle { pointer-events:none; position:absolute; box-sizing:border-box; width:8px; height:8px; transform:translate(-50%,-50%); border:1px solid #222; border-radius:1px; background:white; }
+.vr-image-edit [hidden] { display:none !important; }
 .vr-image-edit-fields label { display:flex; flex:1 1 100px; min-width:0; flex-direction:column; font-size:var(--font-ui-smaller); }
 .vr-image-edit-fields input { width:100%; min-width:0; }
-.vr-image-edit-status { color:var(--text-muted); }
+.vr-image-edit-status { margin:0; color:var(--text-muted); font-size:var(--font-ui-small,13px); }
+.vr-image-edit-coordinates summary { color:var(--text-muted); font-size:var(--font-ui-small,13px); }
+.vr-image-edit-footer { justify-content:flex-end; position:sticky; bottom:0; padding-block:4px; background:var(--background-primary); }
 @media (pointer:coarse) { .vr-image-edit-buttons button { min-height:40px; } }
+
+.vr-attachment-plan { padding-inline-start:22px; }
+.vr-attachment-plan li { overflow-wrap:anywhere; margin-block:8px; }

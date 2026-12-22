@@ -20565,6 +20565,7 @@ const VRNoteMix = (() => {
       void openDataCatalog(plugin, Array.isArray(file?.children) ? file.path : (file?.parent?.path || ''));
     }});
     plugin.addCommand({id: 'table-mix', name: 'Table Mix：笔记目录与大纲', callback: () => openTable(plugin)});
+    plugin.addCommand({id:'preview-legacy-attachments',name:'归并旧附件',callback:()=>{try{VRAttachmentConsolidation.open(plugin);}catch(error){notify(error);}}});
     if (plugin.app.workspace?.on) plugin.registerEvent(plugin.app.workspace.on('file-menu', (menu, file) => {
       if (!file?.path) return;
       const folder = Array.isArray(file.children) ? file.path : (file.parent?.path || '');
@@ -21166,31 +21167,40 @@ const VRImageEdit = (() => {
     const modal=new OBS.Modal(plugin.app), root=modal.contentEl, doc=root.ownerDocument;
     modal.setTitle('编辑图片');
     modal.modalEl.addClass('vr-image-edit');
-    root.createEl('p',{text:path,cls:'vr-image-edit-path'});
-    root.createEl('p',{text:'仅在点「保存并覆盖」时替换原图。所有引用此图的笔记都会显示新版，不保留副本；图像的拍摄信息等元数据可能不保留。'});
     const status=root.createEl('p',{text:'正在读取图片…',cls:'vr-image-edit-status'});
     status.setAttribute('role','status');
-    const controls=root.createEl('div',{cls:'vr-image-edit-buttons'});
-    const canvas=root.createEl('canvas',{cls:'vr-image-edit-canvas'});
+    const controls=root.createEl('div',{cls:'vr-image-edit-buttons vr-image-edit-tools'});
+    const stage=root.createEl('div',{cls:'vr-image-edit-stage'});
+    const canvas=stage.createEl('canvas',{cls:'vr-image-edit-canvas'});
+    const selection=stage.createEl('div',{cls:'vr-image-edit-selection'});
+    selection.setAttribute('aria-hidden','true');selection.hidden=true;
+    const anchors=[[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
+    const handles=anchors.map(()=>stage.createEl('span',{cls:'vr-image-edit-handle'}));
+    for(const handle of handles){handle.setAttribute('aria-hidden','true');handle.hidden=true;}
     canvas.setAttribute('role','img');canvas.setAttribute('aria-label','图片预览，拖动可选择裁剪区域');
     const cropPanel=root.createEl('div',{cls:'vr-image-edit-crop'});
-    cropPanel.createEl('p',{text:'拖动预览框选裁剪区域，也可填写像素坐标。'});
-    const fields=cropPanel.createEl('div',{cls:'vr-image-edit-fields'});
+    const cropButtons=cropPanel.createEl('div',{cls:'vr-image-edit-buttons'});
+    const coordinates=cropPanel.createEl('details',{cls:'vr-image-edit-coordinates'});
+    coordinates.createEl('summary',{text:'像素坐标'});
+    const fields=coordinates.createEl('div',{cls:'vr-image-edit-fields'});
     const inputs=['左边距','上边距','保留宽度','保留高度'].map((label,i)=>{
       const field=fields.createEl('label',{text:label}), input=field.createEl('input',{type:'number'});
       input.min=i<2?'0':'1';input.step='1';input.setAttribute('aria-label',label);
       return input;
     });
-    const cropButtons=cropPanel.createEl('div',{cls:'vr-image-edit-buttons'});
-    const footer=root.createEl('div',{cls:'vr-image-edit-buttons'});
+    const footer=root.createEl('div',{cls:'vr-image-edit-buttons vr-image-edit-footer'});
     let closed=false, saving=false, image, raw, base, state, region, drag;
-    const button=(parent,text,onClick)=>{
+    const button=(parent,text,onClick,label)=>{
       const button=parent.createEl('button',{text});button.type='button';
+      if(label){button.setAttribute('aria-label',label);button.title=label;}
       button.addEventListener('click',onClick);return button;
     };
     const update=()=>{
       const pending=!!region, disabled=!state || saving;
       for(const item of editing)item.disabled=disabled || pending;
+      cropMode.disabled=disabled || pending;
+      cropPanel.hidden=!pending;
+      cropMode.setAttribute('aria-pressed',String(pending));
       for(const input of inputs)input.disabled=disabled;
       crop.disabled=disabled || !pending || !!drag; clear.disabled=disabled || !pending;
       reset.disabled=disabled || (!pending && !changed());
@@ -21198,28 +21208,42 @@ const VRImageEdit = (() => {
       cancel.disabled=saving;
     };
     const changed=()=>state && (state.width!==base.width || state.height!==base.height || state.matrix.some((n,i)=>n!==base.matrix[i]));
-    const redraw=()=>{
+    const renderSelection=()=>{
       if(!state || closed)return;
-      const ctx=paint(canvas,image,state,Math.min(1,920/state.width,520/state.height));
+      selection.hidden=!region;
       if(region){
-        const sx=canvas.width/state.width,sy=canvas.height/state.height;
-        const x=region.x*sx,y=region.y*sy,w=region.w*sx,h=region.h*sy;
-        ctx.fillStyle='rgba(0,0,0,.52)';ctx.beginPath();ctx.rect(0,0,canvas.width,canvas.height);ctx.rect(x,y,w,h);ctx.fill('evenodd');
-        ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(x,y,w,h);
+        const {x,y,w,h}=region;
+        selection.style.left=x/state.width*100+'%';selection.style.top=y/state.height*100+'%';
+        selection.style.width=w/state.width*100+'%';selection.style.height=h/state.height*100+'%';
+        anchors.forEach(([dx,dy],i)=>{
+          handles[i].style.left=(x+w*(dx+1)/2)/state.width*100+'%';
+          handles[i].style.top=(y+h*(dy+1)/2)/state.height*100+'%';
+        });
       }
-      status.textContent=state.width+' × '+state.height+' 像素'+(region?' · 请应用或取消裁剪':'');
+      for(const handle of handles)handle.hidden=!region;
+      status.textContent=(region?region.w+' × '+region.h:state.width+' × '+state.height)+' 像素';
       update();
     };
     const setFields=()=>{
       const {x,y,w,h}=region || {x:0,y:0,w:state.width,h:state.height};
       inputs.forEach((input,i)=>{input.value=String([x,y,w,h][i]);input.max=String([state.width-1,state.height-1,state.width,state.height][i]);});
     };
-    const afterChange=()=>{region=null;drag=null;setFields();redraw();};
-    const editing=[['向左旋转 90°','left'],['向右旋转 90°','right'],['水平翻转','flip']].map(([label,op])=>
-      button(controls,label,()=>{if(state&&!saving&&!region){state=transform(state,op);afterChange();}}));
+    const preview=()=>{
+      if(!state || closed)return;
+      paint(canvas,image,state,Math.min(1,1100/state.width,900/state.height));
+      renderSelection();
+    };
+    const afterChange=()=>{region=null;drag=null;setFields();preview();};
+    const editing=[['左转','向左旋转 90°','left'],['右转','向右旋转 90°','right'],['翻转','水平翻转','flip']].map(([text,label,op])=>
+      button(controls,text,()=>{if(state&&!saving&&!region){state=transform(state,op);afterChange();}},label));
+    const cropMode=button(controls,'裁剪',()=>{
+      if(!state||saving||region)return;
+      const x=Math.floor(state.width/10), y=Math.floor(state.height/10);
+      region={x,y,w:state.width-2*x,h:state.height-2*y};setFields();renderSelection();
+    });
     const reset=button(controls,'重置',()=>{if(state&&!saving){state=base;afterChange();}});
     const crop=button(cropButtons,'应用裁剪',()=>{if(state&&!saving&&region&&!drag){state=transform(state,'crop',region);afterChange();}});
-    const clear=button(cropButtons,'取消框选',()=>{if(state&&!saving)afterChange();});
+    const clear=button(cropButtons,'取消裁剪',()=>{if(state&&!saving)afterChange();});
     const cancel=button(footer,'取消',()=>modal.close());
     const save=button(footer,'保存并覆盖',async()=>{
       if(closed||saving||region||!changed())return;
@@ -21237,28 +21261,58 @@ const VRImageEdit = (() => {
     for(const input of inputs)input.addEventListener('change',()=>{
       if(!state || saving)return;
       const [x,y,w,h]=inputs.map(field=>field.valueAsNumber), next={x,y,w,h};
-      try{transform(state,'crop',next);region=next;redraw();}
+      try{transform(state,'crop',next);region=next;renderSelection();}
       catch(_){setFields();status.textContent='裁剪区域必须在图片边界内，宽高至少 1 像素。';}
     });
-    const point=event=>{
-      const bounds=canvas.getBoundingClientRect();
-      return {x:Math.max(0,Math.min(state.width,Math.round((event.clientX-bounds.left)*state.width/bounds.width))),
-        y:Math.max(0,Math.min(state.height,Math.round((event.clientY-bounds.top)*state.height/bounds.height)))};
-    };
-    canvas.addEventListener('pointerdown',event=>{
-      if(!state||saving||drag||event.button!==0)return;
-      canvas.setPointerCapture(event.pointerId);
-      drag={id:event.pointerId,start:point(event),prior:region};
-      region=null;redraw();
+    const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+    const point=(event,bounds)=>({
+      x:Math.round((event.clientX-bounds.left)*state.width/bounds.width),
+      y:Math.round((event.clientY-bounds.top)*state.height/bounds.height)
     });
-    function select(event){
-      const p=point(event),q=drag.start,x=Math.min(p.x,q.x),y=Math.min(p.y,q.y),w=Math.abs(p.x-q.x),h=Math.abs(p.y-q.y);
-      region=w&&h?{x,y,w,h}:null;
+    function anchorAt(event,bounds) {
+      if(!region)return null;
+      const {x,y,w,h}=region, sx=bounds.width/state.width,sy=bounds.height/state.height;
+      const radius=Math.max(5,Math.min(event.pointerType==='touch'?18:11,w*sx/3,h*sy/3));
+      let match=null,distance=radius;
+      for(const [ax,ay] of anchors){
+        const px=bounds.left+(x+w*(ax+1)/2)*sx,py=bounds.top+(y+h*(ay+1)/2)*sy;
+        const next=Math.hypot(event.clientX-px,event.clientY-py);
+        if(next<=distance){match=[ax,ay];distance=next;}
+      }
+      return match;
     }
-    canvas.addEventListener('pointermove',event=>{if(drag?.id===event.pointerId){select(event);setFields();redraw();}});
-    canvas.addEventListener('pointerup',event=>{if(drag?.id===event.pointerId){select(event);drag=null;setFields();redraw();}});
-    const endDrag=event=>{if(drag?.id===event.pointerId){region=drag.prior;drag=null;setFields();redraw();}};
-    canvas.addEventListener('pointercancel',endDrag);canvas.addEventListener('lostpointercapture',endDrag);
+    stage.addEventListener('pointerdown',event=>{
+      if(!state||saving||drag||event.button!==0)return;
+      const bounds=canvas.getBoundingClientRect();if(!bounds.width||!bounds.height)return;
+      const start=point(event,bounds),prior=region,anchor=anchorAt(event,bounds);
+      const inside=prior&&start.x>=prior.x&&start.x<=prior.x+prior.w&&start.y>=prior.y&&start.y<=prior.y+prior.h;
+      stage.setPointerCapture(event.pointerId);
+      drag={id:event.pointerId,start,prior,anchor,mode:anchor?'resize':inside?'move':'draw'};
+      update();
+    });
+    function select(event) {
+      const p=point(event,canvas.getBoundingClientRect()),q=drag.start,dx=p.x-q.x,dy=p.y-q.y;
+      if(!dx&&!dy){region=drag.prior;return;}
+      if(drag.mode==='draw'){
+        const x=clamp(Math.min(p.x,q.x),0,state.width),y=clamp(Math.min(p.y,q.y),0,state.height);
+        const w=clamp(Math.max(p.x,q.x),0,state.width)-x,h=clamp(Math.max(p.y,q.y),0,state.height)-y;
+        region=w&&h?{x,y,w,h}:drag.prior;
+      }else{
+        let {x,y,w,h}=drag.prior;
+        if(drag.mode==='move'){
+          x=clamp(x+dx,0,state.width-w);y=clamp(y+dy,0,state.height-h);
+        }else{
+          const [ax,ay]=drag.anchor,right=x+w,bottom=y+h;
+          if(ax<0){x=clamp(x+dx,0,right-1);w=right-x;}else if(ax>0){w=clamp(right+dx,x+1,state.width)-x;}
+          if(ay<0){y=clamp(y+dy,0,bottom-1);h=bottom-y;}else if(ay>0){h=clamp(bottom+dy,y+1,state.height)-y;}
+        }
+        region={x,y,w,h};
+      }
+    }
+    stage.addEventListener('pointermove',event=>{if(drag?.id===event.pointerId){select(event);setFields();renderSelection();}});
+    stage.addEventListener('pointerup',event=>{if(drag?.id===event.pointerId){select(event);drag=null;setFields();renderSelection();}});
+    const endDrag=event=>{if(drag?.id===event.pointerId){region=drag.prior;drag=null;setFields();renderSelection();}};
+    stage.addEventListener('pointercancel',endDrag);stage.addEventListener('lostpointercapture',endDrag);
     modal.onClose=()=>{closed=true;if(!saving)active.delete(path);canvas.width=canvas.height=1;};
     active.set(path,modal);
     try{update();modal.open();}catch(error){active.delete(path);throw error;}
@@ -21553,3 +21607,187 @@ module.exports.__testing.batchAttachments = VRBatchAttachments;
 module.exports.__testing.noteSearch = VRNoteSearch;
 
 module.exports.__testing.imageEdit = VRImageEdit;
+
+/* Consolidate legacy 附件 folders through Obsidian’s link-aware move operation. */
+const VRAttachmentConsolidation = (() => {
+  const fold=path=>path.normalize('NFC').toLowerCase();
+  const safe=path=>!!path&&path.split('/').every(part=>part && !part.startsWith('.') && !/[\\:\x00-\x1f<>?"*|]/.test(part) && !/[. ]$/.test(part));
+  const catalog=name=>/^总目录\.(md|markdown)$/i.test(name||'');
+  const markdown=file=>/\.(md|markdown)$/i.test(file.path);
+  const internal=(vault,path)=>isObsidianConfigPath(vault,path) || /^VaultRelay-Transfer(?:\/|$)/i.test(path);
+  const canonical=path=>/^attachments(?:\/|$)/i.test(path);
+  const legacy=path=>path.split('/').slice(0,-1).includes('附件');
+  const running=new WeakSet();
+  function protectedFiles(plugin) {
+    const blocked=VR70Privacy.exclusions(plugin), resolved=plugin.app.metadataCache?.resolvedLinks || {};
+    // Retain exclusions for all configured groups, not only the active one.
+    for(const policy of Object.values(plugin.data?.v70PrivateNotes || {})){
+      const notes=policy?.notes || [];
+      for(const path of [...notes,...(policy?.attachments || []),...(policy?.retainedAttachments || [])])if(typeof path==='string')blocked.add(fold(path));
+      for(const note of notes){
+        for(const path of [...(policy.links?.[note] || []),...Object.keys(resolved[note] || {})])if(typeof path==='string')blocked.add(fold(path));
+      }
+    }
+    return blocked;
+  }
+  const supported=/\.(?:jpe?g|png|gif|webp|heic|heif|bmp|tiff?|avif|pdf|mp3|m4a|aac|ogg|opus|flac|wav|mp4|m4v|mov|webm|mkv|docx?|xlsx?|pptx?|odt|ods|odp|zip|rar|7z|txt|csv)$/i;
+  const busy=p=>p.engine?.busy || p.engine?.publishing || p.engine?._v606Applying || p._dataMixImporting || p._v611Recovering || p._v70Sealing;
+  function fileVersion(file) { return [file?.stat?.mtime,file?.stat?.size].join(':'); }
+  function incomingLinks(app,path) {
+    return Object.entries(app.metadataCache.resolvedLinks || {}).filter(([owner,links])=>links?.[path]>0 && app.vault.getAbstractFileByPath(owner)).map(([owner,links])=>[owner,links[path]]);
+  }
+  function plan(plugin) {
+    const {vault,metadataCache}=plugin.app;
+    if(!metadataCache?.resolvedLinks)throw Error('笔记链接尚未就绪，请等待 Obsidian 完成索引后重试');
+    const files=vault.getFiles(),fileByPath=new Map(files.map(file=>[file.path,file]));
+    const candidates=files.filter(file=>legacy(file.path)&&!canonical(file.path)&&!internal(vault,file.path));
+    const byAttachment=new Map(candidates.map(file=>[file.path,new Set()]));
+    for(const [path,links] of Object.entries(metadataCache.resolvedLinks)){
+      if(!fileByPath.has(path))continue;
+      for(const target of Object.keys(links||{}))byAttachment.get(target)?.add(path);
+    }
+    const protectedPaths=protectedFiles(plugin);
+    const all=vault.getAllLoadedFiles?.()||files;
+    const occupied=new Set(all.map(file=>fold(file.path))), occupiedFiles=new Set(files.map(file=>fold(file.path)));
+    const rows=[], targets=new Map();
+    for(const file of candidates){
+      const owners=[...byAttachment.get(file.path)], row={source:file.path,owners,target:null,reason:'',version:fileVersion(file),references:owners.length===1?metadataCache.resolvedLinks[owners[0]][file.path]:0};
+      rows.push(row);
+      if(!safe(file.path)){row.reason='路径不适合跨端移动';continue;}
+      if(markdown(file)){row.reason='Markdown 文件可能是正式笔记';continue;}
+      if(!supported.test(file.path)){row.reason='此类型不适合自动归并';continue;}
+      if(protectedPaths.has(fold(file.path))||owners.some(path=>protectedPaths.has(fold(path)))){
+        row.reason='涉及受限笔记或附件';continue;
+      }
+      if(!owners.length){row.reason='没有找到已解析的笔记引用';continue;}
+      if(owners.length!==1){row.reason='有多个文件共同引用';continue;}
+      const owner=fileByPath.get(owners[0]);
+      if(!markdown(owner)||catalog(owner.name)||legacy(owner.path)||canonical(owner.path)||internal(vault,owner.path)||!safe(owner.path)){
+        row.reason='引用来源不是可确认的普通笔记';continue;
+      }
+      let folder;
+      try{folder=VRBatchAttachments.attachmentFolderForNote(owner.path);}
+      catch(_){row.reason='未能确定笔记的附件文件夹';continue;}
+      row.target=folder+'/'+file.path.split('/').at(-1);
+      const key=fold(row.target),parents=folder.split('/');
+      if(isObsidianConfigPath(vault,row.target)||occupied.has(key)||parents.some((_,i)=>occupiedFiles.has(fold(parents.slice(0,i+1).join('/'))))){
+        row.reason='目标路径已被占用';continue;
+      }
+      const prior=targets.get(key);
+      if(prior)prior.reason=row.reason='有多个待整理文件会写到同一位置';
+      else targets.set(key,row);
+    }
+    rows.sort((a,b)=>Number(!!a.reason)-Number(!!b.reason)||a.source.localeCompare(b.source,'zh-CN'));
+    return {rows,ready:rows.filter(row=>!row.reason).length};
+  }
+  function ensureReady(plugin) {
+    const {vault,fileManager}=plugin.app;
+    if(!fileManager?.renameFile || typeof vault.getConfig!=='function')throw Error('当前 Obsidian 无法核实安全移动和链接更新设置');
+    if(vault.getConfig('alwaysUpdateLinks')!==true)throw Error('请先在 Obsidian「设置 → 文件与链接」开启「自动更新内部链接」，再执行归并。');
+    if(busy(plugin))throw Error('同步或导入正在进行，请等它结束再归并');
+  }
+  async function verifyLinks(plugin,row,count) {
+    const {app}=plugin,owner=row.owners[0];
+    for(let attempt=0;attempt<45;attempt++){
+      const links=app.metadataCache.resolvedLinks?.[owner] || {};
+      if(links[row.target]===count && !links[row.source])return;
+      await new Promise(resolve=>setTimeout(resolve,45));
+    }
+    throw Error('附件已移动，但未能确认链接更新；请在原笔记中检查。未继续移动其他附件');
+  }
+  async function apply(plugin,confirmed,{onProgress,stopped=()=>false}={}) {
+    if(running.has(plugin))throw Error('正在归并旧附件');
+    running.add(plugin);
+    try{
+      ensureReady(plugin);
+      const {app}=plugin,{vault}=app, refreshed=plan(plugin);
+      const selected=confirmed.rows.filter(row=>!row.reason),current=new Map(refreshed.rows.map(row=>[row.source,row]));
+      // No action if the accepted batch changed before execution.
+      for(const row of selected){
+        const fresh=current.get(row.source);
+        if(!fresh||fresh.reason||fresh.target!==row.target||fresh.owners[0]!==row.owners[0]||fresh.references!==row.references||fresh.version!==row.version)
+          throw Error('清单中的文件或引用已变动，请关闭后重新打开「归并旧附件」。');
+      }
+      const moved=[];let issue=null;
+      for(const row of selected){
+        if(stopped())break;
+        const source=vault.getAbstractFileByPath(row.source);
+        const owner=row.owners[0],folder=row.target.slice(0,row.target.lastIndexOf('/'));
+        function validate(){
+          ensureReady(plugin);
+          const links=incomingLinks(app,row.source),blocked=protectedFiles(plugin);
+          if(!source||source.path!==row.source||vault.getAbstractFileByPath(row.source)!==source||fileVersion(source)!==row.version
+            ||links.length!==1||links[0][0]!==owner||links[0][1]!==row.references||blocked.has(fold(owner))||blocked.has(fold(row.source))||blocked.has(fold(row.target)))
+            throw Error('附件、笔记引用或访问范围已变动，保留原文件');
+          for(const path of [owner,row.source,row.target]){assertVaultContentDestination(vault,path);VR601.physical(plugin,path);}
+        }
+        try{
+          validate();
+          await VR761Vault.folders(vault,folder);
+          if(vault.getAbstractFileByPath(row.target)||await vault.adapter.exists(row.target))throw Error('目标已存在，未覆盖');
+          validate();
+          if(stopped())break;
+          onProgress?.(moved.length,selected.length);
+          const size=source.stat.size;
+          // The host moves this exact file and updates its backlinks with the user’s setting.
+          await app.fileManager.renameFile(source,row.target);
+          const at=vault.getAbstractFileByPath(row.target);
+          if(vault.getAbstractFileByPath(row.source)||at?.stat?.size!==size)throw Error('移动后的文件状态未能确认，请检查原位置和目标位置');
+          await verifyLinks(plugin,row,row.references);
+          moved.push(row);
+        }catch(error){issue={source:row.source,target:row.target,message:String(error.message||error)};break;}
+      }
+      return {moved,issue,stopped:stopped()};
+    }finally{running.delete(plugin);}
+  }
+  function open(plugin) {
+    const result=plan(plugin),modal=new OBS.Modal(plugin.app);
+    modal.setTitle?.('归并旧附件');
+    const root=modal.contentEl;
+    root.createEl('p',{text:'将当前知识库中归属明确的旧附件移动到根目录 attachments，并更新其笔记链接。不覆盖同名文件，不改总目录。'});
+    root.createEl('p',{text:'可归并 '+result.ready+' 项，暂留原位 '+(result.rows.length-result.ready)+' 项。'});
+    const controls=root.createEl('div',{cls:'vr-image-edit-buttons'});
+    const execute=controls.createEl('button',{text:'确认归并'});execute.type='button';execute.addClass('mod-cta');
+    execute.disabled=!result.ready;
+    const cancel=controls.createEl('button',{text:'关闭'});cancel.type='button';
+    const status=root.createEl('p');status.setAttribute('role','status');
+    const list=root.createEl('ol',{cls:'vr-attachment-plan'});
+    const more=root.createEl('button',{text:'查看更多'});more.type='button';
+    let at=0,closed=false,executing=false;
+    modal.onClose=()=>{closed=true;};
+    cancel.addEventListener('click',()=>modal.close());
+    execute.addEventListener('click',async()=>{
+      if(executing||!result.ready||execute.disabled)return;
+      executing=true;execute.disabled=true;cancel.textContent='停止并关闭';
+      status.textContent='正在校验附件与链接…';
+      try{
+        const outcome=await apply(plugin,result,{stopped:()=>closed,onProgress:(done,total)=>{
+          if(!closed)status.textContent='正在归并 '+(done+1)+' / '+total;
+        }});
+        if(!closed){
+          status.textContent='已归并 '+outcome.moved.length+' 项。';
+          if(outcome.issue){
+            status.textContent+=' 已停止：'+outcome.issue.message;
+            root.createEl('p',{text:'请核对：'+outcome.issue.source+' → '+outcome.issue.target});
+          }
+        }else if(outcome.moved.length||outcome.issue){
+          new OBS.Notice('已归并 '+outcome.moved.length+' 项'+(outcome.issue?'，停止原因：'+outcome.issue.message:''),9000);
+        }
+      }catch(error){if(!closed){status.textContent=String(error.message||error);execute.disabled=false;}}
+      finally{executing=false;cancel.textContent='关闭';}
+    });
+    const render=()=>{
+      for(const row of result.rows.slice(at,at+40)){
+        const item=list.createEl('li');
+        item.createEl('strong',{text:row.source});
+        item.createEl('div',{text:row.reason?'保留原位 · '+row.reason:'→ '+row.target});
+      }
+      at+=40;more.hidden=at>=result.rows.length;
+    };
+    more.addEventListener('click',render);render();
+    modal.open();return modal;
+  }
+  return {plan,apply,open};
+})();
+
+module.exports.__testing.attachmentConsolidation = VRAttachmentConsolidation;

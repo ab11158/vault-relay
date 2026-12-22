@@ -10,7 +10,7 @@ Table Mix provides a live clickable outline and a heading editor that moves head
 
 ## Installation
 
-In Obsidian, open Settings → Community plugins, browse for **Vault Relay Mix**, and select Install and Enable. To update an existing installation, use Check for updates in Community plugins. For manual installation, extract `main.js`, `manifest.json`, and `styles.css` from the [9.29.1 release](https://github.com/ab11158/vault-relay/releases/tag/9.29.1) into the vault's plugins folder under `vault-relay-mix`. Requires Obsidian 1.5.0 or later. After manually replacing the installation files, reopen Obsidian and confirm the version shown in Community plugins. If you are upgrading from the original `vault-relay-v4` ID, [migrate your existing settings before enabling Vault Relay Mix](USER-GUIDE.md#从旧插件-id-迁移).
+In Obsidian, open Settings → Community plugins, browse for **Vault Relay Mix**, and select Install and Enable. To update an existing installation, use Check for updates in Community plugins. For manual installation, extract `main.js`, `manifest.json`, and `styles.css` from the [9.30.0 release](https://github.com/ab11158/vault-relay/releases/tag/9.30.0) into the vault's plugins folder under `vault-relay-mix`. Requires Obsidian 1.5.0 or later. After manually replacing the installation files, reopen Obsidian and confirm the version shown in Community plugins. If you are upgrading from the original `vault-relay-v4` ID, [migrate your existing settings before enabling Vault Relay Mix](USER-GUIDE.md#从旧插件-id-迁移).
 
 ## Network and file access
 
@@ -24,6 +24,7 @@ Vault Relay 使用增量 ZIP 在多端传输笔记和附件，并在写入前审
 
 - [插件特点、详细使用说明和问答](USER-GUIDE.md)
 - [旧版迁移](USER-GUIDE.md#从旧插件-id-迁移)
+- [归并旧附件](USER-GUIDE.md#归并旧附件)
 - [隐私与授权](PRIVACY.md)
 - [版本历史](CHANGELOG.md)
 
