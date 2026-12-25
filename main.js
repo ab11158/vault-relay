@@ -1401,6 +1401,7 @@ function createImportInspector(JSZip, tools) {
   }
   function isExcluded(path) {
     const seg=path.split('/');
+    if(/^\.nomedia$/i.test(seg.at(-1)||''))return true;
     if(seg.some(x=>/^(?:\.obsidian|\.trash|\.git|__MACOSX|VaultRelay-Transfer|VaultRelay|\.vault-relay-merge-drafts|Vault Relay 合并草稿)$/i.test(x)))
       return true;
     if(seg.some(x=>x.startsWith('.')))return true;
@@ -4180,8 +4181,8 @@ function check(ok,message){if(!ok)throw Error(message);}
 // This never deletes/moves files or changes the user's version history.
 function isSyncExcludedPath(p){
   if(typeof p!=='string')return false;
-  const first=p.split('/')[0].toLowerCase();
-  return first==='.obsidian'||first==='vaultrelay-transfer';
+  const parts=p.split('/'),first=parts[0].toLowerCase();
+  return first==='.obsidian'||first==='vaultrelay-transfer'||/^\.nomedia$/i.test(parts.at(-1)||'');
 }
 function safePath(p){
   check(typeof p==='string'&&p.length>0&&p.length<=1024,'Invalid file path');
@@ -6775,8 +6776,8 @@ function check(ok,message){if(!ok)throw Error(message);}
 // This never deletes/moves files or changes the user's version history.
 function isSyncExcludedPath(p){
   if(typeof p!=='string')return false;
-  const first=p.split('/')[0].toLowerCase();
-  return first==='.obsidian'||first==='vaultrelay-transfer';
+  const parts=p.split('/'),first=parts[0].toLowerCase();
+  return first==='.obsidian'||first==='vaultrelay-transfer'||/^\.nomedia$/i.test(parts.at(-1)||'');
 }
 function safePath(p){
   check(typeof p==='string'&&p.length>0&&p.length<=1024,'Invalid file path');
@@ -19325,7 +19326,7 @@ const VRAttachmentPaths = (() => {
     const scope=parts.shift();
     return [...(scope?[scope]:[]),'.attachments',...parts,noteName].join('/');
   }
-  return {isContainerName,inAttachments,isAttachmentFile,forNote};
+  return {isCanonicalName,isContainerName,inAttachments,isAttachmentFile,forNote};
 })();
 
 const VRNoteMix = (() => {
@@ -20582,6 +20583,7 @@ const VRNoteMix = (() => {
   }
 
   function install(plugin) {
+    VRBatchAttachments.installAndroidNomedia(plugin);
     installPureCatalogs(plugin);
     plugin.addCommand({id: 'data-mix', name: 'Data Mix：创建总目录分类与排序（文件夹）', callback: () => {
       const file = plugin.app.workspace?.getActiveFile?.();
@@ -21455,6 +21457,40 @@ const VRBatchAttachments = (() => {
   function isAttachmentFolder(folder) {
     return !!folder?.path&&Array.isArray(folder.children)&&folder.path.split('/').some(VRAttachmentPaths.isContainerName);
   }
+  function attachmentRoots(files) {
+    const roots=new Set();
+    for(const file of files||[]){
+      const parts=String(file?.path||'').split('/').filter(Boolean);
+      for(let index=0;index<parts.length;index++)if(VRAttachmentPaths.isCanonicalName(parts[index]))
+        roots.add(parts.slice(0,index+1).join('/'));
+    }
+    return roots;
+  }
+  async function ensureAndroidNomedia(plugin,folder) {
+    if(!OBS.Platform?.isAndroidApp||!folder||!folder.split('/').every(Boolean))return false;
+    const vault=plugin.app.vault,path=folder+'/.nomedia';
+    if(vault.getAbstractFileByPath?.(path)||await vault.adapter?.exists?.(path))return false;
+    try{await vault.create(path,'');return true;}
+    catch(error){if(vault.getAbstractFileByPath?.(path)||await vault.adapter?.exists?.(path))return false;throw error;}
+  }
+  function installAndroidNomedia(plugin) {
+    if(!OBS.Platform?.isAndroidApp)return;
+    const report=folder=>ensureAndroidNomedia(plugin,folder).catch(error=>{
+        if(!plugin._vrNomediaErrors)plugin._vrNomediaErrors=new Set();
+        if(plugin._vrNomediaErrors.has(folder))return;
+        plugin._vrNomediaErrors.add(folder);
+        new Notice('无法在 '+folder+' 创建 .nomedia；图库或文件管理器可能仍显示其中的图片：'+String(error?.message||error),9000);
+      });
+    const ensureFile=file=>Promise.all([...attachmentRoots([file])].map(report));
+    if(plugin.app.vault.on)plugin.registerEvent(plugin.app.vault.on('create',ensureFile));
+    if(plugin.app.vault.on)plugin.registerEvent(plugin.app.vault.on('rename',file=>ensureFile(file)));
+    const scan=()=>{
+      const files=plugin.app.vault.getAllLoadedFiles?.()||plugin.app.vault.getFiles?.()||[];
+      return Promise.all([...attachmentRoots(files)].map(report));
+    };
+    if(plugin.app.workspace?.onLayoutReady)plugin.app.workspace.onLayoutReady(scan);
+    else scan();
+  }
   function imageMimeType(file) { return IMAGE_MIME_TYPES[extensionOf(file)]||'application/octet-stream'; }
   function imageBytesToBase64(bytes) {
     if(typeof btoa!=='function')throw Error('当前设备缺少图片分享所需的编码接口');
@@ -21661,7 +21697,7 @@ const VRBatchAttachments = (() => {
     input.addEventListener('change',async()=>{const files=Array.from(input.files||[]);cleanup();if(!files.length)return;try{const result=await copyAndInsert(plugin.app,editor,sourcePath,files,()=>view.file?.path===sourcePath&&view.editor===editor);const count=result.inserted.length;if(result.failed.length)new Notice('已插入 '+count+' 个附件；'+result.failed.length+' 个失败：'+result.failed.map(x=>x.name+'（'+x.error+'）').join('；'),10000);else new Notice('已插入 '+count+' 个附件',5000);}catch(error){new Notice('插入附件失败：'+String(error?.message||error),8000);}}, {once:true});
     input.addEventListener('cancel',cleanup,{once:true});input.click();
   }
-  return {openPicker,copyAndInsert,attachmentLink,attachmentFolderForNote,extensionOf,isImageFile,imagesInFolder,isAttachmentFolder,addFileMenuItems,openEmbeddedImageMenu,saveImages,saveImagesAndroid,shareImagesWeb,resolveEmbeddedImage};
+  return {openPicker,copyAndInsert,attachmentLink,attachmentFolderForNote,extensionOf,isImageFile,imagesInFolder,isAttachmentFolder,attachmentRoots,ensureAndroidNomedia,installAndroidNomedia,addFileMenuItems,openEmbeddedImageMenu,saveImages,saveImagesAndroid,shareImagesWeb,resolveEmbeddedImage};
 })();
 module.exports.__testing.noteMix = VRNoteMix;
 module.exports.__testing.batchAttachments = VRBatchAttachments;

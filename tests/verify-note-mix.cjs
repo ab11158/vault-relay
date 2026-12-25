@@ -84,6 +84,35 @@ async function fixture(desktop, ios, deviceId=A) {
     assert.equal(duplicate.inserted[0].path,'.attachments/Attachment source.md/photo 1.png','a repeated attachment receives a unique filename');
     assert.equal(attachments.attachmentFolderForNote('Folder/Nested/Topic.md'),'Folder/.attachments/Nested/Topic.md');
     assert.throws(()=>attachments.attachmentFolderForNote('../Topic.md'),/路径无效/);
+    assert.deepEqual([...attachments.attachmentRoots([
+      {path:'.attachments/根笔记.md/a.jpg'},
+      {path:'课程/.attachments/语文.md/b.png'},
+      {path:'课程/.attachments/语文.md/子目录/c.jpg'},
+      {path:'attachments/旧目录/d.jpg'}
+    ])].sort(),['.attachments','课程/.attachments']);
+    if(name==='Android'){
+      await h.write('课程/.attachments/语文.md/b.png','image');
+      let onReady;const vaultEvents={};
+      const app={vault:{...vault,
+        getAllLoadedFiles:()=>[{path:'课程/.attachments',children:[]},{path:'课程/.attachments/语文.md/b.png'}],
+        on:(event,callback)=>{vaultEvents[event]=callback;return {};}
+      },workspace:{onLayoutReady:callback=>{onReady=callback;}}};
+      const plugin={app,registerEvent(){}};
+      attachments.installAndroidNomedia(plugin);await onReady();
+      assert.equal(await h.adapter.read('课程/.attachments/.nomedia'),'','Android startup creates a local media-scan exclusion marker at each per-vault attachment root');
+      await h.write('其他库/.attachments/照片.md/new.jpg','image');
+      await vaultEvents.create({path:'其他库/.attachments/照片.md/new.jpg'});
+      assert.equal(await h.adapter.read('其他库/.attachments/.nomedia'),'','new or imported attachment paths receive a marker at their own attachment root');
+      await h.write('移动库/.attachments/照片.md/moved.jpg','image');
+      await vaultEvents.rename({path:'移动库/.attachments/照片.md/moved.jpg'});
+      assert.equal(await h.adapter.read('移动库/.attachments/.nomedia'),'','renamed or relocated attachments also receive a marker');
+      assert.equal(await h.adapter.exists('.attachments/.nomedia'),false,'marker is scoped to attachment roots that exist');
+      const packagePreview=await h.p.engine.previewUpload();
+      assert(!packagePreview.ready.some(item=>item.path.split('/').at(-1)==='.nomedia'),'local Android media markers are excluded from outgoing sync packages');
+      assert(packagePreview.ready.some(item=>item.path==='.attachments/Attachment source.md/photo.png'),'real files inside hidden attachment folders remain synchronized');
+    }else{
+      assert.equal(await attachments.ensureAndroidNomedia(h.p,'.attachments'),false,'desktop and iOS do not create Android media-scan markers');
+    }
     await h.write('资料/会议/测试.md','# Scope\n');
     const business=await attachments.copyAndInsert(h.p.app,editor,'资料/会议/测试.md',[{name:'photo.png',arrayBuffer:async()=>new Uint8Array([7,0]).buffer}]);
     assert.equal(business.inserted[0].path,'资料/.attachments/会议/测试.md/photo.png');
