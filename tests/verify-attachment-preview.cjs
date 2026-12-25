@@ -9,9 +9,9 @@ const {Windows,Mobile,IOS,host,A}=require('./test-flow.cjs');
   const collision='甲/附件/重名.jpg', folded='乙/附件/同名.JPG', folded2='甲/附件/同名.jpg';
   const protectedPath='甲/附件/受限.jpg', protectedPrior='乙/附件/其他群组受限.jpg', noLink='甲/附件/未引用.jpg';
   const wrongRoot='attachments/甲/归档.md/误放.jpg', nestedOwner='甲/小组/深处.md', nestedOld='甲/小组/attachments/深处.md/旧图.jpg';
-  const rootNote='根笔记.md',rootOld='附件/根目录.jpg',rootSettled='attachments/根笔记.md/已正确.jpg';
+  const rootNote='根笔记.md',rootOld='附件/根目录.jpg',rootSettled='.attachments/根笔记.md/已正确.jpg';
   for(const f of [wrongRoot,nestedOwner,nestedOld,rootNote,rootOld,rootSettled,note,other,foreign,first,second,shared,collision,folded,folded2,protectedPath,protectedPrior,noLink,
-        '甲/attachments/归档.md/重名.jpg','甲/attachments/归档.md/已归位.jpg','VaultRelay-Transfer/附件/历史.jpg']){
+        '甲/.attachments/归档.md/重名.jpg','甲/.attachments/归档.md/已归位.jpg','VaultRelay-Transfer/附件/历史.jpg']){
    await h.write(f,'fixture');
   }
   const references=files=>Object.fromEntries(files.map(f=>[f,1]));
@@ -23,8 +23,8 @@ const {Windows,Mobile,IOS,host,A}=require('./test-flow.cjs');
   }
   const api=P.__testing.attachmentConsolidation;
   const preview=api.plan(p), rows=new Map(preview.rows.map(row=>[row.source,row]));
-  assert.equal(rows.get(first).target,'甲/attachments/归档.md/可整理.JPG');
-  assert.equal(rows.get(second).target,'乙/attachments/归档.md/可整理.JPG');
+  assert.equal(rows.get(first).target,'甲/.attachments/归档.md/可整理.JPG');
+  assert.equal(rows.get(second).target,'乙/.attachments/归档.md/可整理.JPG');
   assert.match(rows.get(noLink).reason,/没有找到/);
   assert.match(rows.get(shared).reason,/共同引用/);
   assert.match(rows.get(foreign).reason,/正式笔记/);
@@ -32,11 +32,11 @@ const {Windows,Mobile,IOS,host,A}=require('./test-flow.cjs');
   assert.match(rows.get(folded).reason,/多个待整理文件/);assert.equal(rows.get(folded2).reason,rows.get(folded).reason);
   assert.match(rows.get(protectedPath).reason,/受限/);
   assert.match(rows.get(protectedPrior).reason,/受限/);
-  assert.equal(rows.has('甲/attachments/归档.md/已归位.jpg'),false);
+  assert.equal(rows.has('甲/.attachments/归档.md/已归位.jpg'),false);
   assert.equal(rows.has('VaultRelay-Transfer/附件/历史.jpg'),false);
-  assert.equal(rows.get(wrongRoot).target,'甲/attachments/归档.md/误放.jpg');
-  assert.equal(rows.get(nestedOld).target,'甲/attachments/小组/深处.md/旧图.jpg');
-  assert.equal(rows.get(rootOld).target,'attachments/根笔记.md/根目录.jpg');
+  assert.equal(rows.get(wrongRoot).target,'甲/.attachments/归档.md/误放.jpg');
+  assert.equal(rows.get(nestedOld).target,'甲/.attachments/小组/深处.md/旧图.jpg');
+  assert.equal(rows.get(rootOld).target,'.attachments/根笔记.md/根目录.jpg');
   assert.equal(rows.has(rootSettled),false);
   assert.equal(preview.ready,5);
   const modal=api.open(p);

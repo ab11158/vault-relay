@@ -29,8 +29,8 @@ const source=paths+bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;windo
     const ctx=fixture.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,50,60);ctx.fillStyle='blue';ctx.fillRect(50,0,50,60);
     const encode=mime=>new Promise(resolve=>fixture.toBlob(resolve,mime)).then(blob=>blob.arrayBuffer());
     window.original=await encode('image/png');window.jpeg=await encode('image/jpeg');
-    window.file={extension:'png',path:'attachments/样本.md/sample.png',stat:{size:original.byteLength}};
-    window.contents=original.slice(0);window.writes=[];window.note='![[attachments/样本.md/sample.png]]';window.catalog='pure index';
+    window.file={extension:'png',path:'.attachments/样本.md/sample.png',stat:{size:original.byteLength}};
+    window.contents=original.slice(0);window.writes=[];window.note='![[.attachments/样本.md/sample.png]]';window.catalog='pure index';
     window.plugin={app:{vault:{
      getAbstractFileByPath:target=>target===file.path?file:null,
      readBinary:async()=>contents.slice(0),
@@ -55,7 +55,7 @@ const source=paths+bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;windo
    assert.deepEqual(menuTitles,['保存图片','编辑图片'],'the existing JPG save entry and the edit entry both appear in the old attachment folder');
    await page.evaluate(()=>{
     OBS.Platform={isDesktopApp:false,isIosApp:false};
-    const photos=['attachments/根.md/根图片.jpg','甲/attachments/笔记.md/单张.jpg','甲/attachments/笔记.md/下层/第二张.png','甲/attachments/笔记.md/文档.pdf','乙/attachments/另一篇.md/不应保存.jpg'];
+    const photos=['.attachments/根.md/根图片.jpg','甲/.attachments/笔记.md/单张.jpg','甲/.attachments/笔记.md/下层/第二张.png','甲/.attachments/笔记.md/文档.pdf','乙/.attachments/另一篇.md/不应保存.jpg'];
     plugin.app.vault.getFiles=()=>photos.map(path=>({path,name:path.split('/').at(-1),extension:path.split('.').at(-1)}));
     window.gallery=[];
     window.Capacitor={Plugins:{Filesystem:{writeFile:async entry=>gallery.push(entry.path)}}};
@@ -65,12 +65,12 @@ const source=paths+bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;windo
      if(!run)throw Error('Folder does not offer save');run();
     };
    });
-   await page.evaluate(()=>triggerSave('attachments'));
+   await page.evaluate(()=>triggerSave('.attachments'));
    await page.getByText(/中的 1 张图片/).waitFor();
    assert.equal(await page.evaluate(()=>gallery.length),0);
    await page.getByRole('button',{name:'取消',exact:true}).click();
    assert.equal(await page.evaluate(()=>gallery.length),0);
-   await page.evaluate(()=>triggerSave('甲/attachments'));
+   await page.evaluate(()=>triggerSave('甲/.attachments'));
    await page.getByText(/中的 2 张图片/).waitFor();
    await page.getByRole('button',{name:'确认保存',exact:true}).click();
    await page.waitForFunction(()=>gallery.length===2);
@@ -137,7 +137,7 @@ const source=paths+bundle.slice(start,end)+'\nwindow.imageEdit=VRImageEdit;windo
    assert.equal(await page.evaluate(()=>writes.length),0,'preview never writes');
    await btn('保存并覆盖').click();await editor.waitFor({state:'detached'});
    assert.deepEqual(await page.evaluate(()=>pixelSummary()),{w:40,h:80,top:[255,0,0,255],bottom:[0,0,255,255]});
-   assert.deepEqual(await page.evaluate(()=>({writes,note,catalog})),{writes:['attachments/样本.md/sample.png'],note:'![[attachments/样本.md/sample.png]]',catalog:'pure index'});
+   assert.deepEqual(await page.evaluate(()=>({writes,note,catalog})),{writes:['.attachments/样本.md/sample.png'],note:'![[.attachments/样本.md/sample.png]]',catalog:'pure index'});
    await page.evaluate(()=>{contents=original.slice(0);writes=[];});
    await open();await btn('水平翻转').click();
    await page.evaluate(()=>{const changed=new Uint8Array(contents.slice(0));changed[changed.length-1]^=1;contents=changed.buffer;});

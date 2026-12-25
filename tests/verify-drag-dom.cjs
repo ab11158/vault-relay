@@ -150,9 +150,13 @@ async function verifyScrollAndPresentation(page,touch) {
      '.markdown-source-view.is-live-preview.show-properties .metadata-container:not(.mod-error){display:var(--metadata-display-editing)}'+
      '.markdown-preview-view.show-properties .metadata-container{display:var(--metadata-display-reading)}';
    style.textContent+='.markdown-preview-view:not(.show-properties) .metadata-container,.markdown-source-view:not(.show-properties) .metadata-container{display:none}';
-   OBS.Platform={isDesktopApp:false};plugin.data={};
+   OBS.Platform={isDesktopApp:false};plugin.data={v606Options:{}};plugin.persistTransport=async()=>{};
+   plugin._vrAttachmentVisibility={refresh:()=>document.body.classList.toggle('vr-hide-attachment-folders',plugin.data.v606Options.showAttachmentFolders===false)};
    OBS.Setting=class{constructor(el){this.label=el.createEl('label');}setName(t){this.label.textContent=t;return this;}setDesc(t){this.label.title=t;return this;}addToggle(fn){const input=this.label.createEl('input');input.type='checkbox';fn({setValue(value){input.checked=value;return this;},onChange(cb){input.onchange=()=>cb(input.checked);}});return this;}};
    window.Panel=class{constructor(app,plugin){this.plugin=plugin;}renderIdentitySettings(){}renderBaiduSettings(){}renderDownloadLocation(){}};
+   const explorer=document.body.createEl('div');explorer.dataset.type='file-explorer';explorer.className='workspace-leaf-content';
+   window.explorerFolder=(path)=>{const folder=explorer.createEl('div');folder.className='nav-folder';folder.createEl('div').className='nav-folder-title';folder.firstElementChild.dataset.path=path;return folder;};
+   window.attachRoot=explorerFolder('.attachments');window.attachBusiness=explorerFolder('课程/.attachments');window.oldAttach=explorerFolder('attachments');window.ordinaryFolder=explorerFolder('课程');
    const host=document.body.createEl('div');host.innerHTML='<div class="inline-title">总目录</div>';
    for(const cls of ['markdown-preview-view show-properties','markdown-source-view is-live-preview show-properties']) {
      host.createEl('div',{cls}).createEl('div',{cls:'metadata-container',text:'分类、顺序'});
@@ -166,7 +170,7 @@ async function verifyScrollAndPresentation(page,touch) {
      leaf:{setViewState:async state=>{mode=state.state.mode;}},addAction(icon,title,callback){
        const button=host.createEl('button',{text:title});button.onclick=callback;presentationActions.push(button);return button;
      }};
-   plugin.register=fn=>presentationCleanup.push(fn);plugin.registerEvent=()=>{};plugin.registerDomEvent=()=>{};
+   plugin.register=fn=>presentationCleanup.push(fn);plugin.registerEvent=()=>{};plugin.registerDomEvent=()=>{};plugin.addCommand=()=>{};
    window.noteViews=[view];
    window.addOrdinaryNote=path=>{
      const note=host.cloneNode(true);note.className='ordinary';note.querySelector('.inline-title').textContent=path;
@@ -187,15 +191,24 @@ async function verifyScrollAndPresentation(page,touch) {
    assert.equal(await modal.locator('summary').last().textContent(),'其他设置');
    const layouts=await modal.locator(':scope > details').evaluateAll(nodes=>nodes.map(n=>({left:n.firstElementChild.getBoundingClientRect().left,border:getComputedStyle(n).borderLeftWidth})));
    assert.equal(layouts.length,4);assert(layouts.every(x=>x.left===layouts[0].left && x.border==='0px'),'all settings sections share an unboxed left edge');
-   await modal.getByText('其他设置',{exact:true}).click();return modal.getByLabel('显示笔记属性',{exact:true});
+   await modal.getByText('其他设置',{exact:true}).click();
+   return {properties:modal.getByLabel('显示笔记属性',{exact:true}),attachments:modal.getByLabel('显示附件文件夹',{exact:true})};
  };
- let toggle=await openSettings();
+ let {properties:toggle,attachments:attachmentToggle}=await openSettings();
+ assert(await attachmentToggle.isChecked(),'attachment folders are visible by default');
+ await attachmentToggle.uncheck();
+ assert(await page.locator('body').evaluate(el=>el.classList.contains('vr-hide-attachment-folders')),'hiding updates the explorer visibility class immediately');
+ assert.deepEqual(await page.evaluate(()=>[attachRoot,attachBusiness,oldAttach,ordinaryFolder].map(el=>getComputedStyle(el).display)),['none','none','none','block'],'new and previous attachment folders hide while ordinary folders stay visible');
+ await attachmentToggle.check();
+ assert.equal(await page.locator('body').evaluate(el=>el.classList.contains('vr-hide-attachment-folders')),false,'showing removes the explorer visibility class');
+ assert.deepEqual(await page.evaluate(()=>[attachRoot,attachBusiness,oldAttach,ordinaryFolder].map(el=>getComputedStyle(el).display)),['block','block','block','block'],'showing restores every folder');
  const panels=page.locator('.ordinary .metadata-container:visible');
  assert(await toggle.isChecked());assert.equal(await panels.count(),2);
  await toggle.uncheck();assert.equal(await panels.count(),0,'ordinary reading and editing hide immediately');
  await page.evaluate(()=>{currentModal.close();const v=addOrdinaryNote('Folder/B.md');presentationEvents.get('active-leaf-change')({view:v});});
  assert.equal(await panels.count(),0,'new notes inherit the hidden setting');
- toggle=await openSettings();assert.equal(await toggle.isChecked(),false);
+ ({properties:toggle,attachments:attachmentToggle}=await openSettings());assert.equal(await toggle.isChecked(),false);
+ assert(await attachmentToggle.isChecked(),'attachment folder setting keeps its default when reopening settings');
  await toggle.check();assert.equal(await panels.count(),4,'both open notes show their properties in both modes');
  assert(await page.evaluate(()=>texts.get('Folder/A.md')===noteBefore && texts.get('Folder/总目录.md')===catalogBefore),'presentation never modifies notes or catalog');
  await page.evaluate(()=>{currentModal.close();presentationCleanup.forEach(fn=>fn());});

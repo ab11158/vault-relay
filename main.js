@@ -17223,8 +17223,10 @@ const VR606=(()=>{
       (p.data.v606Options ||= {})[field]=value;await p.persistTransport();
       if(field==='pageZoom')p._vr73Zoom?.setEnabled(value);
       if(field==='followCatalogOrder')p._vrExplorerOrder?.refresh();
+      if(field==='showAttachmentFolders')p._vrAttachmentVisibility?.refresh();
     }));
     if(noteProperties)option('followCatalogOrder','左侧文件列表跟随总目录顺序');
+    option('showAttachmentFolders','显示附件文件夹',true);
     option('startupDownload','打开 Obsidian 时提示下载');
     option('openUpload','生成增量 ZIP 后打开上传页面',true);
     if(OBS.Platform.isDesktopApp)option('exitSync','正常退出时运行一次已启用的 Windows 自动同步');
@@ -19306,11 +19308,12 @@ module.exports.__testing.v78={dialogs:VR78Dialogs};
 
 // Note management shares the same Vault API implementation on desktop and mobile.
 const VRAttachmentPaths = (() => {
-  const isCanonicalName=name=>/^attachments$/i.test(name);
+  const isCanonicalName=name=>/^\.attachments$/i.test(name);
+  const isPreviousName=name=>/^attachments$/i.test(name);
   const isLegacyName=name=>name==='附件';
-  const isContainerName=name=>isCanonicalName(name)||isLegacyName(name);
+  const isContainerName=name=>isCanonicalName(name)||isPreviousName(name)||isLegacyName(name);
   const parents=path=>String(path||'').split('/').slice(0,-1);
-  const inAttachments=path=>parents(path).some(isCanonicalName);
+  const inAttachments=path=>parents(path).some(name=>isCanonicalName(name)||isPreviousName(name));
   const isAttachmentFile=path=>parents(path).some(isContainerName);
   function forNote(sourcePath) {
     const parts=String(sourcePath||'').replace(/\\/g,'/').split('/');
@@ -19320,7 +19323,7 @@ const VRAttachmentPaths = (() => {
     if(!/\.md$/i.test(noteName))throw Error('当前文件不是 Markdown 笔记');
     if(parts.some(isCanonicalName))throw Error('请从正式笔记插入附件，不要在附件文件夹里套建附件目录');
     const scope=parts.shift();
-    return [...(scope?[scope]:[]),'attachments',...parts,noteName].join('/');
+    return [...(scope?[scope]:[]),'.attachments',...parts,noteName].join('/');
   }
   return {isContainerName,inAttachments,isAttachmentFile,forNote};
 })();
@@ -20648,6 +20651,13 @@ const VRNoteMix = (() => {
     if(!workspace?.getLeavesOfType || !metadataCache?.getFileCache)return;
     const attached=new Map();
     let disposed=false, timer;
+    const attachmentVisibility={
+      refresh(){
+        globalThis.document?.body?.classList.toggle('vr-hide-attachment-folders',plugin.data.v606Options?.showAttachmentFolders===false);
+      }
+    };
+    plugin._vrAttachmentVisibility=attachmentVisibility;
+    attachmentVisibility.refresh();
     const enabled=()=>!disposed && !!plugin.data.v606Options?.followCatalogOrder;
     // Keep the native slots for folders, attachments and unnumbered notes.
     function sortedItems(items){
@@ -20690,7 +20700,7 @@ const VRNoteMix = (() => {
       clearTimeout(timer);timer=setTimeout(()=>{for(const view of attached.keys())view.requestSort?.();},120);
     }
     plugin._vrExplorerOrder={refresh,schedule};
-    plugin.register(()=>{disposed=true;clearTimeout(timer);refresh();delete plugin._vrExplorerOrder;});
+    plugin.register(()=>{disposed=true;clearTimeout(timer);refresh();globalThis.document?.body?.classList?.remove?.('vr-hide-attachment-folders');delete plugin._vrExplorerOrder;delete plugin._vrAttachmentVisibility;});
     plugin.registerEvent(workspace.on('layout-change',refresh));
     plugin.registerEvent(metadataCache.on('changed',schedule));
     plugin.registerEvent(metadataCache.on('resolved',schedule));
@@ -20822,7 +20832,8 @@ const VRNoteSearch = (() => {
       if (isMarkdown(file) && !isAttachmentPath(file.path)) return;
       result.set(file.path, file);
     };
-    for (const path of new Set([folder, 'attachments/'+note.path])){
+    const previousFolder=folder.replace(/(^|\/)\.attachments(?=\/|$)/i,'$1attachments');
+    for (const path of new Set([folder, previousFolder, '.attachments/'+note.path, 'attachments/'+note.path])){
       for (const file of owned.get(path) || []) addFile(file);
     }
     for (const target of Object.keys(metadataCache?.resolvedLinks?.[note.path] || {})) addFile(vault.getAbstractFileByPath(target));
@@ -20833,7 +20844,7 @@ const VRNoteSearch = (() => {
     for (const file of vault.getFiles?.() || []) {
       if (!isAttachmentPath(file.path)) continue;
       const parts = file.path.split('/');
-      const container=parts.findIndex(name=>/^attachments$/i.test(name));
+      const container=parts.findIndex(name=>/^\.?attachments$/i.test(name));
       for (let index = container+1; index < parts.length - 1; index++) {
         if (!/\.md$/i.test(parts[index])) continue;
         const key = parts.slice(0, index + 1).join('/');
@@ -21071,7 +21082,7 @@ const VRImageEdit = (() => {
     return '';
   }
   const canEdit = (vault,file) => !!(file?.path && !Array.isArray(file.children) && mimeFor(file) &&
-    file.path.split('/').every(part=>part && !part.startsWith('.') && !/[\\:\x00-\x1f]/.test(part)) &&
+    file.path.split('/').every(part=>part && (!part.startsWith('.') || /^\.attachments$/i.test(part)) && !/[\\:\x00-\x1f]/.test(part)) &&
     !/^VaultRelay-Transfer(?:\/|$)/i.test(file.path) && !isObsidianConfigPath(vault,file.path));
   const bytes = raw => new Uint8Array(raw);
   const same = (a,b) => a.length === b.length && a.every((value,i)=>value===b[i]);
@@ -21806,7 +21817,7 @@ const VRAttachmentConsolidation = (() => {
     const result=plan(plugin),modal=new OBS.Modal(plugin.app);
     modal.setTitle?.('归并旧附件');
     const root=modal.contentEl;
-    root.createEl('p',{text:'将归属明确的旧附件移到各笔记所在分库的 attachments；根目录笔记使用根目录 attachments。同步更新笔记链接，不覆盖同名文件，不改总目录。'});
+    root.createEl('p',{text:'将归属明确的附件移到各笔记所在分库的 .attachments；根目录笔记使用根目录 .attachments。同步更新笔记链接，不覆盖同名文件，不改总目录。'});
     root.createEl('p',{text:'可归并 '+result.ready+' 项，暂留原位 '+(result.rows.length-result.ready)+' 项。'});
     const controls=root.createEl('div',{cls:'vr-image-edit-buttons'});
     const execute=controls.createEl('button',{text:'确认归并'});execute.type='button';execute.addClass('mod-cta');

@@ -148,6 +148,22 @@
   display:none!important;
 }
 
+/* The setting hides complete attachment trees while leaving ordinary notes visible. */
+body.vr-hide-attachment-folders .workspace-leaf-content[data-type="file-explorer"]
+  .nav-folder:has(> .nav-folder-title[data-path=".attachments"]),
+body.vr-hide-attachment-folders .workspace-leaf-content[data-type="file-explorer"]
+  .nav-folder:has(> .nav-folder-title[data-path$="/.attachments"]),
+body.vr-hide-attachment-folders .workspace-leaf-content[data-type="file-explorer"]
+  .nav-folder:has(> .nav-folder-title[data-path="attachments"]),
+body.vr-hide-attachment-folders .workspace-leaf-content[data-type="file-explorer"]
+  .nav-folder:has(> .nav-folder-title[data-path$="/attachments"]),
+body.vr-hide-attachment-folders .workspace-leaf-content[data-type="file-explorer"]
+  .nav-folder:has(> .nav-folder-title[data-path="附件"]),
+body.vr-hide-attachment-folders .workspace-leaf-content[data-type="file-explorer"]
+  .nav-folder:has(> .nav-folder-title[data-path$="/附件"]) {
+  display:none!important;
+}
+
 /* Do not let a native file input's "未选择任何文件" label leak into the UI. */
 .vru-panel input.vru-hidden {display:none!important;}
 .vru-panel .vru-advanced {margin:10px 0; padding:9px;}
