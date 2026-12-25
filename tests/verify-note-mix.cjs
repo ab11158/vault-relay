@@ -80,6 +80,17 @@ async function fixture(desktop, ios, deviceId=A) {
     assert.match(insertedText,/!\[\[\.attachments\/Attachment source\.md\/photo\.png\]\]/,'images are inserted as embeds in the note-specific folder');
     assert.equal(insertedText,'![[.attachments/Attachment source.md/photo.png]]\n\n[[.attachments/Attachment source.md/slides.pdf|📎 slides.pdf]]','one blank line between preview and clickable attachment item');
     assert.equal((await h.adapter.read('.attachments/Attachment source.md/photo.png')).length,3,'attachment bytes are written through the vault');
+    assert.equal(attachments.hiddenAttachmentPath('.attachments/Attachment source.md/photo.png'),'.attachments/Attachment source.md/photo.png');
+    assert.equal(attachments.hiddenAttachmentPath('.attachments/../outside.png'),'','hidden attachment previews reject parent traversal');
+    const hiddenImagePath='.attachments/Attachment source.md/photo.png', hiddenClassSet=new Set(['internal-embed','mod-empty-attachment','file-embed']);
+    const hiddenEmbed={isConnected:true,dataset:{},attrs:{src:hiddenImagePath},classList:{remove(...values){values.forEach(value=>hiddenClassSet.delete(value));},add(...values){values.forEach(value=>hiddenClassSet.add(value));}},getAttribute(key){return this.attrs[key]||null;},replaceChildren(...children){this.children=children;}};
+    const fakeImage={dataset:{},events:{},addEventListener(name,fn){this.events[name]=fn;},set src(value){this.url=value;}};
+    const fakeDocument={defaultView:{URL:{createObjectURL:()=> 'blob:hidden-attachment',revokeObjectURL(){}},Blob},createElement:name=>{assert.equal(name,'img');return fakeImage;}};
+    const hiddenRoot={ownerDocument:fakeDocument,querySelectorAll:()=>[hiddenEmbed]};
+    assert.equal(await attachments.renderHiddenAttachmentEmbeds(h.p,hiddenRoot),1,'hidden image embeds are read from the adapter and rendered without Obsidian index entries');
+    assert.equal(hiddenEmbed.children[0],fakeImage);
+    assert.equal(fakeImage.dataset.vrHiddenAttachmentPath,hiddenImagePath);
+    assert(hiddenClassSet.has('image-embed')&&hiddenClassSet.has('is-loaded'));
     const duplicate=await attachments.copyAndInsert(h.p.app,editor,'Attachment source.md',[{name:'photo.png',arrayBuffer:async()=>new Uint8Array([7,8]).buffer}]);
     assert.equal(duplicate.inserted[0].path,'.attachments/Attachment source.md/photo 1.png','a repeated attachment receives a unique filename');
     assert.equal(attachments.attachmentFolderForNote('Folder/Nested/Topic.md'),'Folder/.attachments/Nested/Topic.md');

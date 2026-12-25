@@ -64,12 +64,15 @@ const {Windows,Mobile,IOS,host,A}=require('./test-flow.cjs');
   await assert.rejects(api.apply(p,preview),/自动更新内部链接/);
   assert.deepEqual(writes,[]);
   updateLinks=true;
-  await h.write(note,'# 笔记\n![['+first+'|120]]\n![保留字]('+shared+')\n');
+  await h.write(note,'# 笔记\n![['+first+'|120]]\n![保留字]('+shared+')\n![['+wrongRoot+']]');
   await h.write(other,'![[ '+second+' ]]');
+  await h.write(rootNote,'![['+rootOld+']]');
+  await h.write(nestedOwner,'![['+nestedOld+']]');
   const current=api.plan(p);
-  // A change to ownership since confirmation stops before any file moves.
+  // Skip stale items without acting on the changed source.
   p.app.metadataCache.resolvedLinks[note][second]=1;
-  await assert.rejects(api.apply(p,current),/清单中的文件或引用已变动/);
+  const stale=await api.apply(p,{rows:[rows.get(second)]});
+  assert.match(stale.issue.message,/清单中的文件或引用已变动/);
   delete p.app.metadataCache.resolvedLinks[note][second];
   assert.deepEqual(writes,[]);
   const oldA=await h.adapter.readBinary(first),oldB=await h.adapter.readBinary(second);
@@ -78,7 +81,7 @@ const {Windows,Mobile,IOS,host,A}=require('./test-flow.cjs');
   const destinationA=rows.get(first).target,destinationB=rows.get(second).target;
   assert.equal(await h.adapter.exists(first),false);assert.equal(await h.adapter.exists(second),false);
   assert.deepEqual(await h.adapter.readBinary(destinationA),oldA);assert.deepEqual(await h.adapter.readBinary(destinationB),oldB);
-  assert.equal(await h.adapter.read(note),'# 笔记\n![['+destinationA+'|120]]\n![保留字]('+shared+')\n');
+  assert.equal(await h.adapter.read(note),'# 笔记\n![['+destinationA+'|120]]\n![保留字]('+shared+')\n![['+rows.get(wrongRoot).target+']]');
   assert.equal(await h.adapter.read(other),'![[ '+destinationB+' ]]');
   for(const source of [wrongRoot,nestedOld,rootOld]){
     assert.equal(await h.adapter.exists(source),false);
@@ -87,17 +90,28 @@ const {Windows,Mobile,IOS,host,A}=require('./test-flow.cjs');
   assert.equal(await h.adapter.read(rootSettled),'fixture');
   for(const f of [shared,collision,folded,folded2,protectedPath,protectedPrior,noLink])assert.equal(await h.adapter.read(f),'fixture');
   assert.equal(writes.length,5,'moves only through the link-aware file manager');
-  // A failing link update stops the remaining files without retrying a destructive move.
-  const one='甲/附件/A-failure.jpg',two='甲/附件/Z-unmoved.jpg';
+  // A stale item and a failing link must not stop the later move, even without hidden TFiles.
+  const one='甲/附件/A-failure.jpg',two='甲/附件/Z-next.jpg',changed='甲/附件/B-changed.jpg';
   await h.write(one,'first fixture');await h.write(two,'second fixture');
+  await h.write(changed,'changed');
+  await h.write(note,'![['+one+']]\n![['+two+']]\n![['+changed+']]');
+  p.app.metadataCache.resolvedLinks[note][changed]=1;
   p.app.metadataCache.resolvedLinks[note][one]=1;p.app.metadataCache.resolvedLinks[note][two]=1;
   const failing=api.plan(p);
+  p.app.metadataCache.resolvedLinks[other][changed]=1;
+  const find=vault.getAbstractFileByPath;
+  vault.getAbstractFileByPath=path=>path.includes('.attachments/')?null:find(path);
   p.app.fileManager.renameFile=async(source,target)=>{
     const old=source.path;await h.adapter.rename(old,target);source.path=target;stable.delete(old);stable.set(target,source);
+    if(old===two)await h.write(note,(await h.adapter.read(note)).replace(two,target));
   };
   const stop=await api.apply(p,failing);
   assert.match(stop.issue.message,/未能确认链接更新/);assert.equal(stop.issue.source,one);
-  assert.equal(await h.adapter.read(stop.issue.target),'first fixture');assert.equal(await h.adapter.read(two),'second fixture');
-  console.log('PASS '+name+' verified native move, collision/private protection, stale ownership and failed-link stop');
+  assert.equal(stop.issues.length,2);assert.equal(stop.issues[1].source,changed);
+  assert.equal(await h.adapter.read(changed),'changed');assert.equal(stop.issue.owner,note);
+  assert.equal(await h.adapter.read(stop.issue.target),'first fixture');
+  assert.equal(stop.moved.length,1);assert.equal(stop.moved[0].source,two);
+  assert.equal(await h.adapter.read(stop.moved[0].target),'second fixture');
+  console.log('PASS '+name+' verified native move, collision/private protection, stale ownership and failed-link continuation');
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -70,6 +70,89 @@ function assertVaultContentDestination(vault,path){
   if(isObsidianConfigPath(vault,path))throw Error('Obsidian 配置目录受保护，不能导入或修改：'+path);
 }
 
+// A hidden attachment is not a TFile. Only use the adapter inside the two
+// supported attachment roots. All other files keep the live Vault API.
+const VRHiddenFiles=(()=>{
+  const root=path=>/^(?:[^./][^/]*\/)?\.attachments(?:\/|$)/i.test(path);
+  const internal=/^(?:VaultRelay-Transfer|VaultRelay|Vault Relay 合并草稿|__MACOSX)$/i;
+  function hidden(path){
+    if(!root(path))return false;
+    const parts=path.split('/'),at=parts[0].startsWith('.')?0:1;
+    return at<parts.length-1&&parts.every((s,i)=>s&&!internal.test(s)&&(i===at||!s.startsWith('.')));
+  }
+  function excluded(path){
+    if(!/(?:^|\/)\./.test(path))return false;
+    return !hidden(path)&&!/^(?:[^./][^/]*\/)?\.attachments$/i.test(path);
+  }
+  async function lookup(vault,path){
+    if(!hidden(path))return vault.getAbstractFileByPath(path);
+    assertVaultContentDestination(vault,path);
+    const stat=await vault.adapter.stat(path);
+    if(!stat)return null;
+    if(stat.type!=='file')throw Error('附件目标不是文件：'+path);
+    return {path,stat};
+  }
+  const read=(vault,file)=>hidden(file.path)?vault.adapter.readBinary(file.path):vault.readBinary(file);
+  const remove=(vault,file)=>hidden(file.path)?vault.adapter.remove(file.path):vault.delete(file);
+  async function write(vault,path,bytes,create){
+    const adapter=vault.adapter;
+    assertVaultContentDestination(vault,path);
+    if(OBS.Platform.isAndroidApp){
+      const folder=path.split('/').slice(0,path.startsWith('.')?1:2).join('/');
+      try{await VRBatchAttachments.ensureAndroidNomedia({app:{vault}},folder);}
+      catch(error){new OBS.Notice('附件目录的 .nomedia 标记创建失败：'+String(error.message||error));}
+    }
+    const stat=await adapter.stat(path);
+    if(create?!!stat:stat?.type!=='file')throw Error('附件状态已变化，请重新审核：'+path);
+    await adapter.writeBinary(path,bytes);
+    const file=await lookup(vault,path);
+    const actual=new Uint8Array(await adapter.readBinary(path)),expected=new Uint8Array(bytes);
+    if(!file||actual.length!==expected.length||actual.some((x,i)=>x!==expected[i]))
+      throw Error('附件写入校验失败，请保留接收包：'+path);
+    return file;
+  }
+  async function roots(vault){
+    const a=vault.adapter,dirs=[''];
+    for(const raw of (await a.list('')).folders){
+      const dir=raw.replace(/^\//,'');
+      if(!dir.includes('/')&&!dir.startsWith('.')&&!internal.test(dir)&&Bridge.__testing.safeRel(dir)&&!isObsidianConfigPath(vault,dir))dirs.push(dir);
+    }
+    const found=[];
+    for(const dir of dirs){
+      const path=(dir?dir+'/':'')+'.attachments';
+      if(isObsidianConfigPath(vault,path)||!await a.exists(path))continue;
+      VR601.physical({app:{vault}},path);
+      found.push(path);
+    }
+    return found;
+  }
+  async function inventory(vault){
+    const files=vault.getFiles().filter(file=>file&&!root(file.path)&&!isObsidianConfigPath(vault,file.path));
+    const dirs=await roots(vault),visited=new Set();
+    while(dirs.length){
+      const dir=dirs.pop();
+      if(visited.has(dir))continue;
+      visited.add(dir);
+      const children=await vault.adapter.list(dir);
+      for(const [isDir,paths] of [[true,children.folders],[false,children.files]]){
+        for(const path of paths){
+          if(!path.startsWith(dir+'/')||path.slice(dir.length+1).includes('/')||!hidden(path)||
+             !Bridge.__testing.safeRel(path)||isObsidianConfigPath(vault,path))continue;
+          VR601.physical({app:{vault}},path);
+          if(isDir)dirs.push(path);
+          else{
+            const file=await lookup(vault,path);
+            if(!file)throw Error('附件已变化，请重新扫描：'+path);
+            files.push(file);
+          }
+        }
+      }
+    }
+    return files;
+  }
+  return {root,hidden,excluded,lookup,read,remove,write,roots,inventory};
+})();
+
 const VR761Vault=(()=>{
   const buffer=raw=>{const b=new Uint8Array(raw);return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);};
   function markdown(path,raw){
@@ -90,7 +173,7 @@ const VR761Vault=(()=>{
       if(current){if(!current.children)throw Error('目标目录是文件：'+path);continue;}
       if(await vault.adapter.exists(path)){
         const stat=await vault.adapter.stat(path);if(stat?.type!=='folder')throw Error('目标目录不可写：'+path);
-      }else await vault.createFolder(path);
+      }else if(VRHiddenFiles.root(path))await vault.adapter.mkdir(path);else await vault.createFolder(path);
     }
   }
   async function create(vault,path,raw){
@@ -98,6 +181,7 @@ const VR761Vault=(()=>{
     const parent=path.split('/').slice(0,-1).join('/');if(parent)await folders(vault,parent);
     if(await vault.adapter.exists(path))throw Error('目标刚刚出现，请重新审核：'+path);
     assertVaultContentDestination(vault,path);
+    if(VRHiddenFiles.hidden(path))return VRHiddenFiles.write(vault,path,buffer(raw),true);
     const value=markdown(path,raw);
     if(value!==null&&typeof vault.create==='function')await vault.create(path,value);
     else await vault.createBinary(path,buffer(raw));
@@ -105,6 +189,7 @@ const VR761Vault=(()=>{
   }
   async function modify(vault,file,raw){
     assertVaultContentDestination(vault,file.path);
+    if(VRHiddenFiles.hidden(file.path))return VRHiddenFiles.write(vault,file.path,buffer(raw),false);
     const value=markdown(file.path,raw);
     if(value!==null&&typeof vault.modify==='function')await vault.modify(file,value);
     else await vault.modifyBinary(file,buffer(raw));
@@ -1399,12 +1484,12 @@ function createImportInspector(JSZip, tools) {
     if(at!==end)fail('ZIP 中央目录长度不一致');
     return {count,total};
   }
-  function isExcluded(path) {
+  function isExcluded(path,formal=false) {
     const seg=path.split('/');
     if(/^\.nomedia$/i.test(seg.at(-1)||''))return true;
     if(seg.some(x=>/^(?:\.obsidian|\.trash|\.git|__MACOSX|VaultRelay-Transfer|VaultRelay|\.vault-relay-merge-drafts|Vault Relay 合并草稿)$/i.test(x)))
       return true;
-    if(seg.some(x=>x.startsWith('.')))return true;
+    if(seg.some(x=>x.startsWith('.'))&&!(formal&&VRHiddenFiles.hidden(path)))return true;
     if(/^(?:desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(seg[seg.length-1]))return true;
     return false;
   }
@@ -1587,7 +1672,7 @@ function createImportInspector(JSZip, tools) {
       const x=m.entries[i],expected=m.packId+':'+String(i+1).padStart(4,'0');
       if(!x || typeof x!=='object' || Array.isArray(x) ||
          typeof x.path!=='string' || !safeRel(x.path) ||
-         isExcluded(x.path) || seen.has(x.path.normalize('NFC').toLowerCase()))
+         isExcluded(x.path,true) || seen.has(x.path.normalize('NFC').toLowerCase()))
         fail('正式 ZIP 包含无效、重复或大小写冲突的笔记路径');
       seen.add(x.path.normalize('NFC').toLowerCase());
       if(x.versionId!==expected || versions.has(x.versionId))
@@ -1630,7 +1715,7 @@ function createImportInspector(JSZip, tools) {
     let upsert=0,deletes=0;
     for(const x of m.entries) {
       if(!x || typeof x.path!=='string'||!safeRel(x.path) ||
-         isExcluded(x.path) || entries.has(x.path))fail('正式内容 ZIP 笔记路径不安全或重复');
+         isExcluded(x.path,true) || entries.has(x.path))fail('正式内容 ZIP 笔记路径不安全或重复');
       assertVaultContentDestination(context.app.vault,x.path);
       entries.add(x.path);
       if(x.op==='delete') {
@@ -4182,7 +4267,7 @@ function check(ok,message){if(!ok)throw Error(message);}
 function isSyncExcludedPath(p){
   if(typeof p!=='string')return false;
   const parts=p.split('/'),first=parts[0].toLowerCase();
-  return first==='.obsidian'||first==='vaultrelay-transfer'||/^\.nomedia$/i.test(parts.at(-1)||'');
+  return VRHiddenFiles.excluded(p)||first==='.obsidian'||first==='vaultrelay-transfer'||/^\.nomedia$/i.test(parts.at(-1)||'');
 }
 function safePath(p){
   check(typeof p==='string'&&p.length>0&&p.length<=1024,'Invalid file path');
@@ -5212,7 +5297,7 @@ class V2Engine{
     const target=this.vaultFile(path),current=currentDigest(exists(target)?target:null);
     if(current!==expected)throw Error('Local file changed during download: '+path);
     const backupPath=current!==null?await this.privateBackup(path):null;
-    const file=this.vault.getAbstractFileByPath(path);
+    const file=await VRHiddenFiles.lookup(this.vault,path);
     if(current===null)await VR761Vault.create(this.vault,path,bytes);
     else{
       if(!file||file.children)throw Error('文件列表尚未就绪，请重新审核：'+path);
@@ -5269,10 +5354,10 @@ class V2Engine{
           if(currentDigest(target)!==item.localHash)throw Error('Deletion source changed');
           const backupAbsolutePath=await this.privateBackup(v.path);
           if(this.vault){
-            const file=this.vault.getAbstractFileByPath(v.path);
+            const file=await VRHiddenFiles.lookup(this.vault,v.path);
             if(!file||file.children||currentDigest(target)!==item.localHash)throw Error('Deletion source changed');
             assertVaultContentDestination(this.vault,v.path);
-            await this.vault.delete(file);
+            await VRHiddenFiles.remove(this.vault,file);
           }else nodeFs.unlinkSync(target);
           if(exists(target))throw Error('Deletion failed');
           counts.undoRecords.push({path:item.path,action:'delete',
@@ -6777,7 +6862,7 @@ function check(ok,message){if(!ok)throw Error(message);}
 function isSyncExcludedPath(p){
   if(typeof p!=='string')return false;
   const parts=p.split('/'),first=parts[0].toLowerCase();
-  return first==='.obsidian'||first==='vaultrelay-transfer'||/^\.nomedia$/i.test(parts.at(-1)||'');
+  return VRHiddenFiles.excluded(p)||first==='.obsidian'||first==='vaultrelay-transfer'||/^\.nomedia$/i.test(parts.at(-1)||'');
 }
 function safePath(p){
   check(typeof p==='string'&&p.length>0&&p.length<=1024,'Invalid file path');
@@ -7037,12 +7122,12 @@ class MobileEngine{
   }
   async scanVault(){
     const map=M.obj(),errors=[],privatePaths=this.v70PrivatePaths?.();
-    for(const f of this.vault.getFiles()){
+    for(const f of await VRHiddenFiles.inventory(this.vault)){
       if(!f||M.isSyncExcludedPath(f.path)||isObsidianConfigPath(this.vault,f.path)||privatePaths?.has(f.path.normalize('NFC').toLowerCase()))continue;
       try{M.safePath(f.path);}catch(_){continue;}
       if(f.stat?.size>M.MAX_FILE){errors.push({path:f.path,error:'文件超过 128 MiB'});continue;}
       try{
-        const raw=await this.vault.readBinary(f);
+        const raw=await VRHiddenFiles.read(this.vault,f);
         map[f.path]={sha256:await M.sha(raw),size:M.bytes(raw).length,mtime:f.stat?.mtime||Date.now()};
       }catch(err){errors.push({path:f.path,error:String(err.message||err)});}
     }
@@ -7108,9 +7193,9 @@ class MobileEngine{
       else {
         if(/\.md$/i.test(path)&&head.size<=16*1024*1024&&local[path]?.size<=16*1024*1024){
           try{
-            const entry=this.vault.getAbstractFileByPath(path);
+            const entry=await VRHiddenFiles.lookup(this.vault,path);
             if(entry){
-              const localEq=await M.equivalentSha(await this.vault.readBinary(entry),path);
+              const localEq=await M.equivalentSha(await VRHiddenFiles.read(this.vault,entry),path);
               const remoteEq=await M.equivalentSha(await this.payload(head),path);
               if(localEq&&localEq===remoteEq){status='equivalent';equalHash=remoteEq;}
             }
@@ -7119,7 +7204,7 @@ class MobileEngine{
         if(status!=='equivalent'){
           const knownSame=known?.sha256===here||
             (known?.equivalentSha&&
-              await M.equivalentSha(await this.vault.readBinary(this.vault.getAbstractFileByPath(path)),path)===known.equivalentSha);
+              await M.equivalentSha(await VRHiddenFiles.read(this.vault,await VRHiddenFiles.lookup(this.vault,path)),path)===known.equivalentSha);
           const currentHead=known?.versionId===head.versionId||
             (equalHeads&&h.heads.some(x=>x.versionId===known?.versionId));
           status=knownSame&&M.isAncestor(known?.versionId,head,versions)&&!currentHead?'safe-update':
@@ -7185,9 +7270,9 @@ class MobileEngine{
           if((item.status==='delete-review'||item.status==='absent') && v.op==='delete'){
             if(item.status==='delete-review'){
               if(!allowDeletes)continue; // Physical deletion ALWAYS requires opt-in.
-              const original=this.vault.getAbstractFileByPath(item.path);
+              const original=await VRHiddenFiles.lookup(this.vault,item.path);
               if(!original||original.children)throw Error('删除前目标已变化，停止');
-              const originalBytes=M.bytes(await this.vault.readBinary(original));
+              const originalBytes=M.bytes(await VRHiddenFiles.read(this.vault,original));
               if(await M.sha(originalBytes)!==item.localHash)
                 throw Error('删除前 SHA 不一致，停止');
               // Save verified private backup before removing a formal note.
@@ -7197,12 +7282,12 @@ class MobileEngine{
               await this.adapter.writeBinary(backup,bytesAB(originalBytes));
               if(await M.sha(await this.adapter.readBinary(backup))!==item.localHash)
                 throw Error('安全备份 SHA 检查失败');
-              const still=this.vault.getAbstractFileByPath(item.path);
-              if(!still||await M.sha(await this.vault.readBinary(still))!==item.localHash)
+              const still=await VRHiddenFiles.lookup(this.vault,item.path);
+              if(!still||await M.sha(await VRHiddenFiles.read(this.vault,still))!==item.localHash)
                 throw Error('删除前本机文件发生变化');
               assertVaultContentDestination(this.vault,item.path);
               if(typeof this.vault.delete==='function')
-                await this.vault.delete(still); // Keep Obsidian metadata/cache in sync.
+                await VRHiddenFiles.remove(this.vault,still); // Keep Obsidian metadata/cache in sync.
               else await this.adapter.remove(item.path); // Offline adapter harness.
               if(await this.adapter.exists(item.path))throw Error('删除后文件仍存在');
               deleted++;
@@ -7229,15 +7314,15 @@ class MobileEngine{
             continue;
           }
           if(item.status!=='create'&&item.status!=='safe-update')continue;
-          const current=this.vault.getAbstractFileByPath(item.path);
-          const currentSha=current?await M.sha(await this.vault.readBinary(current)):null;
+          const current=await VRHiddenFiles.lookup(this.vault,item.path);
+          const currentSha=current?await M.sha(await VRHiddenFiles.read(this.vault,current)):null;
           if(currentSha!==item.localHash)throw Error('写入之前本机笔记已变化，跳过');
           const bytes=await this.payload(v);
           const parent=item.path.split('/').slice(0,-1).join('/');
-          if(parent)await this.mkVault(parent);
+          if(parent)await VR761Vault.folders(this.vault,parent);
           let versionBackup=null;
           if(item.status==='safe-update'){
-            const old=await this.vault.readBinary(current);
+            const old=await VRHiddenFiles.read(this.vault,current);
             const dest=`${this.paths().backup}/${M.stamp()}-${M.uid()}/${item.path}`;
             await this.mk(dest.split('/').slice(0,-1).join('/'));
             await this.adapter.writeBinary(dest,bytesAB(old));
@@ -7419,16 +7504,16 @@ class MobileEngine{
           if(x.op==='delete'){
             // Explicit confirmation plus race check: never invent deletion for
             // a newly recreated file or for a changed known-version head.
-            if(this.vault.getAbstractFileByPath(x.path)||
+            if(await VRHiddenFiles.lookup(this.vault,x.path)||
                await this.adapter.exists(x.path))throw Error('文件已重新出现，停止删除发布：'+x.path);
             const known=this.state.known[x.path];
             if(!known||known.op!=='upsert'||known.versionId!==x.parentVersionId||
                known.sha256!==x.baseSha256)
               throw Error('删除候选历史已变化，请重新预览：'+x.path);
           }else{
-            const file=this.vault.getAbstractFileByPath(x.path);
+            const file=await VRHiddenFiles.lookup(this.vault,x.path);
             if(!file)throw Error('文件已经不存在：'+x.path);
-            const raw=M.bytes(await this.vault.readBinary(file));
+            const raw=M.bytes(await VRHiddenFiles.read(this.vault,file));
             if(await M.sha(raw)!==x.sha256)throw Error('文件已变化，停止打包：'+x.path);
             e.sha256=x.sha256;e.size=raw.length;e.payload=`files/${n}.bin`;
             zip.file(e.payload,raw,{binary:true,compression:'DEFLATE',compressionOptions:{level:3}});
@@ -7465,8 +7550,8 @@ class MobileEngine{
         for(const e of entries){
           let equivalentSha=null;
           if(e.op==='upsert'){
-            const f=this.vault.getAbstractFileByPath(e.path);
-            equivalentSha=await M.equivalentSha(await this.vault.readBinary(f),e.path);
+            const f=await VRHiddenFiles.lookup(this.vault,e.path);
+            equivalentSha=await M.equivalentSha(await VRHiddenFiles.read(this.vault,f),e.path);
           }
           this.state.known[e.path]={op:e.op,sha256:e.sha256,versionId:e.versionId,
             equivalentSha,at:e.eventAtUtc};
@@ -8146,8 +8231,9 @@ function createVaultComparison(JSZip,tools){
     if(!validGroup(plugin.data?.groupId)||!validDevice(plugin.engine?.state?.deviceId))
       fail('请先在本机创建或加入群组，确认 GroupID 与 DeviceID');
     if(typeof app.vault.getFiles!=='function')fail('当前 Obsidian 无法读取正式知识库文件列表');
+    const scope=await VR70Privacy.refresh(plugin);
     const excluded=VRLocalConflictBackup.syncExclusions(plugin);
-    const inventory=app.vault.getFiles().filter(f=>f&&typeof f.path==='string'&&allowed(f.path)&&!excluded.has(f.path.normalize('NFC').toLowerCase()));
+    const inventory=scope.files.filter(f=>f&&typeof f.path==='string'&&allowed(f.path)&&!VRHiddenFiles.excluded(f.path)&&!excluded.has(f.path.normalize('NFC').toLowerCase()));
     if(inventory.length>MAX_FILES)fail('正式知识库文件超过 '+MAX_FILES+' 个；请减少后再导出');
     const records=[],errors=[],seen=new Set();
     for(const f of inventory){
@@ -8172,6 +8258,7 @@ function createVaultComparison(JSZip,tools){
     }
     records.sort((a,b)=>a.path.localeCompare(b.path,'en'));
     let total=0;for(const f of records)total+=f.size;
+    if(scope.identity!==VR70Privacy.key(plugin)||scope.policy!==plugin.data.v70PrivateNotes?.[scope.identity])fail('隐私设置已变化，请重新生成清单');
     const doc={format:FORMAT,schema:1,createdAt:new Date().toISOString(),
       groupId:plugin.data.groupId,deviceId:plugin.engine.state.deviceId,
       vaultName:String(app.vault.getName()||'Vault').slice(0,140),
@@ -8327,8 +8414,124 @@ const VR70Privacy=(()=>{
   const key=p=>JSON.stringify([p.data.groupId,p.engine?.state?.deviceId]);
   const normalize=path=>String(path||'').normalize('NFC').toLowerCase();
   const policy=p=>p.data.v70PrivateNotes?.[key(p)]||{notes:[],attachments:[]};
+  // Obsidian does not resolve links into dot folders. Recompute ownership from
+  // the current files before preview, confirmation and reuse of an older ZIP.
+  function explicitLinks(text,note,unresolved,collect){
+    const paths=new Set();
+    const base=note.split('/').slice(0,-1);
+    function add(raw,wiki){
+      let value=raw.trim().replace(/^<|>$/g,'').split('#')[0];
+      try{value=decodeURIComponent(value);}catch(_){}
+      if(!/(^|\/)\.?attachments\//i.test(value)||value.includes('\\'))return;
+      const relative=/^\.\.?\//.test(value);
+      const parts=value.startsWith('/')||(wiki&&!relative)?[]:[...base];
+      for(const part of value.split('/')){
+        if(!part||part==='.')continue;
+        if(part==='..'){if(!parts.length)return;parts.pop();}
+        else parts.push(part);
+      }
+      const target=parts.join('/');
+      if(Bridge.__testing.safeRel(target)&&VRAttachmentPaths.inAttachments(target)&&!VRHiddenFiles.excluded(target)){
+        paths.add(target);collect?.(target);
+      }
+    }
+    for(const m of text.matchAll(/\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]/g))add(m[1],true);
+    for(const m of text.matchAll(/\]\(\s*(<[^>\n]+>|(?:[^\s()]|\([^()\n]*\))+)(?:\s+["'][^\n]*?["'])?\s*\)/g))add(m[1],false);
+    for(const raw of Object.keys(unresolved||{}))add(raw,true);
+    return paths;
+  }
+  function owners(path){
+    const parts=path.split('/'),i=parts.findIndex(s=>/^\.?attachments$/i.test(s)),out=[];
+    if(i<0||i>1)return out;
+    for(let j=i+1;j<parts.length-1;j++){
+      if(/\.md$/i.test(parts[j]))out.push([...parts.slice(0,i),...parts.slice(i+1,j+1)].join('/'));
+    }
+    return out;
+  }
+  function currentScope(p){
+    const scope=p._vrAttachmentScope;
+    return scope&&scope.identity===key(p)&&scope.policy===p.data.v70PrivateNotes?.[scope.identity]?scope:null;
+  }
+  async function discover(p,notes,files){
+    const vault=p.app.vault,a=vault.adapter;
+    const privateNames=new Map(notes.map(n=>[normalize(n),n])),linked=new Map(notes.map(n=>[n,new Set()]));
+    const actual=new Map(),noteNames=new Set(),held=new Map(),protectedFiles=new Set(),byAsset=new Map();
+    for(const f of files){
+      if(!f?.path||isObsidianConfigPath(vault,f.path)||VRLocalConflictBackup.contains(p,f.path))continue;
+      const path=f.path,id=normalize(path);
+      if(VRAttachmentPaths.inAttachments(path)){
+        if(!VaultComparison.allowed(path)||VRHiddenFiles.excluded(path)||/\/\.nomedia$/i.test(path))continue;
+        if(actual.has(id)&&actual.get(id)!==path)held.set(id,'附件路径存在大小写或字符冲突');
+        actual.set(id,path);
+      }else if(/\.md$/i.test(path))noteNames.add(id);
+    }
+    const link=(note,path)=>{
+      const id=normalize(path);
+      protectedFiles.add(id);
+      if(!byAsset.has(id))byAsset.set(id,new Set());
+      byAsset.get(id).add(note);
+      if(actual.has(id))linked.get(note).add(actual.get(id));
+    };
+    const saved=policy(p);
+    for(const note of notes){
+      for(const path of [...(saved.links?.[note]||[]),...Object.keys(p.app.metadataCache?.resolvedLinks?.[note]||{})]){
+        if(VRAttachmentPaths.inAttachments(path))link(note,path);
+      }
+      if(!await a.exists(note))continue;
+      VR601.physical(p,note);
+      const text=await a.read(note);
+      for(const path of explicitLinks(text,note,p.app.metadataCache?.unresolvedLinks?.[note]))link(note,path);
+    }
+    for(const [id,path] of actual){
+      const candidates=owners(path).map(normalize);
+      for(const owner of candidates)if(privateNames.has(owner))link(privateNames.get(owner),path);
+      if(!VRHiddenFiles.hidden(path)||protectedFiles.has(id))continue;
+      if(candidates.filter(n=>noteNames.has(n)).length!==1)
+        held.set(id,'附件所属笔记不明确，已暂停普通发送，请核对笔记和附件目录');
+    }
+    const problems=new Map();
+    for(const [id,names] of byAsset){
+      for(const note of names){
+        if(held.has(id))problems.set(note,held.get(id));
+        const allowed=recipients(p,note);
+        if([...names].some(other=>allowed.some(device=>!recipients(p,other).includes(device))))
+          problems.set(note,'共用附件的开放范围不一致，请核对相关笔记的权限');
+      }
+    }
+    return {linked,protectedFiles,held,actual,noteNames,problems};
+  }
+  async function refresh(p){
+    const identity=key(p),engine=p.engine,before=p.data.v70PrivateNotes?.[identity],revision=p._v71PolicyRevision;
+    const files=await VRHiddenFiles.inventory(p.app.vault);
+    const scope=await discover(p,before?.notes||[],files);
+    if(engine!==p.engine||identity!==key(p)||before!==p.data.v70PrivateNotes?.[identity]||revision!==p._v71PolicyRevision)
+      throw Error('群组或隐私设置已变化，请重新扫描');
+    scope.identity=identity;scope.policy=before;
+    p._vrAttachmentScope=scope;
+    return {...scope,files};
+  }
+  function protectedAsset(p,path){
+    if(!VRAttachmentPaths.inAttachments(path))return false;
+    const privateNotes=new Set(policy(p).notes.map(normalize));
+    return owners(path).some(name=>privateNotes.has(normalize(name)));
+  }
+  function blockedOutgoing(p,path){
+    if(blocks(p,path))return true;
+    if(!VRHiddenFiles.hidden(path))return VRHiddenFiles.excluded(path);
+    const scope=currentScope(p);
+    return !scope||owners(path).filter(name=>scope.noteNames.has(normalize(name))).length!==1;
+  }
+  function validatePrivate(p,note){
+    const problem=currentScope(p)?.problems.get(note);
+    if(problem)throw Error(problem);
+  }
   function exclusions(p){
     const saved=policy(p),paths=new Set([...saved.notes,...saved.attachments,...(saved.retainedAttachments||[])].map(normalize));
+    const scope=currentScope(p);
+    if(scope){
+      for(const id of scope.protectedFiles)paths.add(id);
+      for(const id of scope.held.keys())paths.add(id);
+    }
     if(!saved.notes.length)return paths;
     const cache=p.app.metadataCache;
     for(const path of saved.notes){
@@ -8338,7 +8541,7 @@ const VR70Privacy=(()=>{
     }
     return paths;
   }
-  function blocks(p,path){return !!p?.data&&exclusions(p).has(normalize(path));}
+  function blocks(p,path){return !!p?.data&&(exclusions(p).has(normalize(path))||protectedAsset(p,path));}
   const fields=(p,path)=>policy(p).devices?.[path]||{out:[],in:[]};
   function recipients(p,path){
     const saved=policy(p),rule=fields(p,path),normalized=normalize(path);
@@ -8347,8 +8550,8 @@ const VR70Privacy=(()=>{
   }
   function attachments(p,path){
     const saved=policy(p),retained=new Set((saved.retainedAttachments||[]).map(normalize));
-    return [...new Set([...Object.keys(p.app.metadataCache?.resolvedLinks?.[path]||{}),...(saved.links?.[path]||[])])]
-      .filter(file=>!retained.has(normalize(file))&&!/\.(?:md|markdown)$/i.test(file)&&Bridge.__testing.safeRel(file)&&VaultComparison.allowed(file));
+    return [...new Set([...Object.keys(p.app.metadataCache?.resolvedLinks?.[path]||{}),...(saved.links?.[path]||[]),...(currentScope(p)?.linked.get(path)||[])])]
+      .filter(file=>!retained.has(normalize(file))&&(!/\.(?:md|markdown)$/i.test(file)||VRHiddenFiles.hidden(file))&&!VRHiddenFiles.excluded(file)&&Bridge.__testing.safeRel(file)&&VaultComparison.allowed(file));
   }
   function accepts(p,path,sender){
     return (!VR70Sealed.requiresIdentity(sender)||!!VR70Sealed.state(p).peers[sender])&&
@@ -8364,7 +8567,7 @@ const VR70Privacy=(()=>{
       inherited:{...before.inherited,[path]:prior?scope.filter(device=>prior.includes(device)):scope}};
   }
   async function checkOutgoing(p,bytes,record){
-    const tools=Bridge.__testing,excluded=exclusions(p);
+    const tools=Bridge.__testing;
     const members=tools.zipDecode(new Uint8Array(bytes));
     const read=part=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(members.get(part)));
     const manifest=read(members.has(VR_SEALED_MANIFEST)?VR_SEALED_MANIFEST:VR_PACKAGE_MANIFEST);
@@ -8375,13 +8578,13 @@ const VR70Privacy=(()=>{
         record=p.data.bundleRecords?.find(row=>row.sha256===sha256&&row.id===manifest.bundleId);
       }
       const routes=record?.v70PrivateVersions;
+      for(const item of routes||[])validatePrivate(p,item.path);
       if(!routes?.length||routes.length!==manifest.routes.length||routes.some((item,index)=>
         JSON.stringify(recipients(p,item.path).sort())!==JSON.stringify(manifest.routes[index].filter(id=>id!==p.engine.state.deviceId).sort())))
         throw Error('定向包的开放名单已变化，请重新生成增量包');
       return;
     }
-    if(!excluded.size)return;
-    const blocked=path=>excluded.has(normalize(path));
+    const blocked=path=>blockedOutgoing(p,path);
     if(members.has('sync-inventory.json')&&(read('sync-inventory.json').files||[]).some(file=>blocked(file.path)))
       throw Error('旧待发包清单包含现已受限的笔记，请重新生成');
     for(const [name,data] of members){
@@ -8539,7 +8742,7 @@ const VR70Privacy=(()=>{
     return ids;
   }
   function open(p,onClose){return VR71Settings.open(p,onClose);}
-  return {blocks,exclusions,open,recipients,attachments,accepts,keepRestricted,checkOutgoing,renamed,deleted,protectedNote,localDeletion,knownForReview,observeNote,reconcile,policy,fields,key,parseIds};
+  return {blocks,exclusions,refresh,discover,currentScope,explicitLinks,owners,validatePrivate,blockedOutgoing,open,recipients,attachments,accepts,keepRestricted,checkOutgoing,renamed,deleted,protectedNote,localDeletion,knownForReview,observeNote,reconcile,policy,fields,key,parseIds};
 })();
 // Device trust and encrypted, per-note transport for Vault Relay 7.0.
 const VR70Sealed=(()=>{
@@ -8731,7 +8934,7 @@ const VR70Sealed=(()=>{
   const memberBinding=m=>m.member===undefined?[]:[m.member,m.memberIndex,m.memberCount];
   const signed=m=>json([header(m),m.bodySha256,...memberBinding(m)]);
   const noteContext=(m,index)=>json([format,m.groupId,m.nativeSenderDeviceId,m.bundleId,index,...memberBinding(m)]);
-  function contentPath(path){return VaultComparison.allowed(path);}
+  function contentPath(path){return VaultComparison.allowed(path)&&!VRHiddenFiles.excluded(path);}
   function checkValue(value){
     if(!value||!contentPath(value.path)||!hashPattern.test(value.sha256||'')||
       !(value.baseSha256===null||hashPattern.test(value.baseSha256||'')))throw Error('定向同步包含无效文件记录');
@@ -8760,6 +8963,7 @@ const VR70Sealed=(()=>{
     if(p._v70Sealing||p.engine._v606Applying||p._v611Recovering&&!restoring)throw Error('已有同步操作正在执行');
     p._v70Sealing=true;
     try{
+      await VR70Privacy.refresh(p);
       if(!paths.length||paths.length>25)throw Error('每次选择 1 至 25 篇受限笔记');
       const groupId=p.data.groupId,sender=own(p),saved=state(p),identity=await ownKeys(p);
       const m={format,schema:1,groupId,nativeSenderDeviceId:sender,transportDeviceId:p.data.deviceId,
@@ -8772,6 +8976,7 @@ const VR70Sealed=(()=>{
       const sign=await subtle().importKey('pkcs8',from64(identity.signPrivate,320),signing,false,['sign']);
       const records=[],versions=[],noteVersions=[];
       for(const path of [...new Set(paths)]){
+        VR70Privacy.validatePrivate(p,path);
         const ids=VR70Privacy.recipients(p,path),recipients=ids.map(id=>saved.peers[id]);
         if((!member&&!ids.length)||recipients.some(card=>!card))throw Error('请为所选笔记填写已核验的开放设备');
         const files=[await material(p,path)];
@@ -8896,8 +9101,8 @@ const VR70Sealed=(()=>{
         const current=await adapter.exists(entry.path)?await tools.sha256(await adapter.readBinary(entry.path)):null;
         if(current!==beforeSha)throw Error('文件发生变化，请重新审核：'+entry.path);
         const folder=entry.path.split('/').slice(0,-1).join('/');
-        if(folder)await p.v5EnsureFolder(folder);
-        const existing=p.app.vault.getAbstractFileByPath(entry.path);
+        if(folder)await VR761Vault.folders(p.app.vault,folder);
+        const existing=await VRHiddenFiles.lookup(p.app.vault,entry.path);
         if(existing?.children)throw Error('目标是文件夹：'+entry.path);
         if(existing)await VR761Vault.modify(p.app.vault,existing,after);
         else if(!await adapter.exists(entry.path))await VR761Vault.create(p.app.vault,entry.path,after);
@@ -8914,11 +9119,11 @@ const VR70Sealed=(()=>{
         try{
           if(await tools.sha256(await adapter.readBinary(entry.path))!==entry.sha256)continue;
           assertVaultContentDestination(p.app.vault,entry.path);
-          const target=p.app.vault.getAbstractFileByPath(entry.path);
-          if(target&&before)await p.app.vault.modifyBinary(target,tools.buffer(before));
+          const target=await VRHiddenFiles.lookup(p.app.vault,entry.path);
+          if(target&&before)await VR761Vault.modify(p.app.vault,target,before);
           else if(target){
             const rollbackPaths=p._vrPrivacyRollbackPaths ||= new Set();rollbackPaths.add(entry.path);
-            try{await p.app.vault.delete(target);}finally{rollbackPaths.delete(entry.path);}
+            try{await VRHiddenFiles.remove(p.app.vault,target);}finally{rollbackPaths.delete(entry.path);}
           }
         }catch(rollback){await p.log('定向写入撤回待处理',entry.path+' · '+String(rollback.message||rollback)).catch(()=>{});}
       }
@@ -15896,9 +16101,8 @@ const VR605=(()=>{
     return !!key&&Object.hasOwn(p.data.v608DiscardedVersions||{},key);
   }
   function reviewBatch(p,queue,catalog){
-    const excluded=VR70Privacy.exclusions(p);
     const eligible=queue.map(record=>({...record,versions:eligibleVersions(record).filter(version=>
-      !VRLocalConflictBackup.contains(p,version.path)&&(!excluded.has(version.path.normalize('NFC').toLowerCase())||VR70Privacy.accepts(p,version.path,version.originDeviceId))&&!isDiscarded(p,version))}));
+      !VRLocalConflictBackup.contains(p,version.path)&&(!VR70Privacy.blocks(p,version.path)||VR70Privacy.accepts(p,version.path,version.originDeviceId))&&!isDiscarded(p,version))}));
     return VR606.batch(eligible,catalog);
   }
   function withoutDiscarded(p,base){
@@ -16190,7 +16394,7 @@ const VR605=(()=>{
     if(!record)return base;
     await VR70Privacy.reconcile(p);
     const cat=base.catalog,items=[],privateItems=[],a=p.app.vault.adapter;
-    const excluded=VR70Privacy.exclusions(p),ignored=privacySkips(record);
+    const ignored=privacySkips(record);
     let receipts;
     const receiptKey=(path,version,sha)=>JSON.stringify([path,version,sha]);
     const accepted=v=>{
@@ -16206,7 +16410,7 @@ const VR605=(()=>{
         items.push({path:local.path,version:local,status:'history-only',reason:'本机备份保留原样。',recordId:record.id,recordName:record.name});
         continue;
       }
-      if(excluded.has(local.path.normalize('NFC').toLowerCase())&&!VR70Privacy.accepts(p,local.path,local.originDeviceId)){
+      if(VR70Privacy.blocks(p,local.path)&&!VR70Privacy.accepts(p,local.path,local.originDeviceId)){
         const missingNote=VR70Privacy.protectedNote(p,local.path)&&!await a.exists(local.path);
         privateItems.push({path:local.path,versionId:local.versionId,sourceName:record.name,missingNote:!!missingNote});
         continue;
@@ -16606,11 +16810,12 @@ const VR605=(()=>{
     const e=this.engine;if(!e||e._v605Wrapped)return;e._v605Wrapped=true;const p=this;
     e.v70Blocks=path=>isObsidianConfigPath(p.app.vault,path)||VRLocalConflictBackup.contains(p,path)||VR70Privacy.blocks(p,path);
     e.v70PrivatePaths=()=>VRLocalConflictBackup.syncExclusions(p);
-    e.vrLocalPrivacyDeletion=(path,known)=>VR70Privacy.localDeletion(p,path,known);
+    e.vrLocalPrivacyDeletion=(path,known)=>VR70Privacy.localDeletion(p,path,known)||VR70Privacy.blockedOutgoing(p,path);
     const latest=e.latestPlan.bind(e);e._v605BaseLatest=latest;e.latestPlan=async function(){
       if(e._v605ActivePlan)return e._v605ActivePlan;
       await VR70Privacy.reconcile(p);
       if(p._vrPrivacyDeletion)await p._vrPrivacyDeletion;
+      await VR70Privacy.refresh(p);
       const base=await latest(),queue=VR606.order(ordered(p),base.catalog);
       return queue.length?reviewPlan(p,base,queue):withoutDiscarded(p,base);
     };
@@ -16622,6 +16827,7 @@ const VR605=(()=>{
     const runReview=async(apply,preview,opts={})=>{
       await VR70Privacy.reconcile(p);
       if(p._vrPrivacyDeletion)await p._vrPrivacyDeletion;
+      await VR70Privacy.refresh(p);
       const base=await latest(),queue=VR606.order(ordered(p),base.catalog);
       if(!queue.length)throw Error('接收队列已变化，请重新审核');
       const batch=reviewBatch(p,queue,base.catalog);
@@ -16963,17 +17169,16 @@ const VR606=(()=>{
   async function writeEnvelope(p,manifest,name,entries){
     const previousCall=locks.get(p)||Promise.resolve();
     const current=previousCall.catch(()=>{}).then(async()=>{
-      const privacy=VR70Privacy.exclusions(p);
+      const snapshot=await VaultComparison.snapshot({app:p.app,plugin:p});
+      const scope=VR70Privacy.currentScope(p),revision=p._v71PolicyRevision;
       for(const entry of entries.filter(x=>x.name.startsWith('content/'))){
         const packed=await Zip.loadAsync(entry.data),index=packed.file(VR_CONTENT_MANIFEST);
         if(packed.file(VR_LEGACY_MANIFEST))throw new VRRetiredZipError();
         if(!index)throw Error('待发正文 ZIP 缺少清单');
-        if(!privacy.size)continue;
         const source=JSON.parse(await index.async('string'));
-        if(!Array.isArray(source.entries)||source.entries.some(file=>privacy.has(String(file.path||'').normalize('NFC').toLowerCase())))
+        if(!Array.isArray(source.entries)||source.entries.some(file=>VR70Privacy.blockedOutgoing(p,file.path)))
           throw Error('待发包中包含受本机隐私规则保护的文件，请清理旧待发版本后再生成。');
       }
-      const snapshot=await VaultComparison.snapshot({app:p.app,plugin:p});
       await indexVersionSources(p,snapshot.doc,manifest,name,entries);
       if(snapshot.doc.errors.length)throw Error('知识库清单读取失败，原工作文件保留：'+snapshot.doc.errors[0].path);
       const local=p.data.v73Identity;
@@ -16994,6 +17199,8 @@ const VR606=(()=>{
       if(archive.length>tools.MAX_BUNDLE_BYTES)throw Error('正文与知识库清单合计超过增量 ZIP 大小上限');
       const checked=tools.zipDecode(archive);
       await inspectInventory(manifest,checked);
+      if(!scope||scope.identity!==VR70Privacy.key(p)||scope.policy!==p.data.v70PrivateNotes?.[scope.identity]||revision!==p._v71PolicyRevision)
+        throw Error('清单生成期间隐私设置已变化，请重新生成');
       const reservation={sequence,id:manifest.bundleId,name,sha256:null};
       state.sent.last=reservation;
       try{await p.persistTransport();}catch(e){state.sent.last=last;throw e;}
@@ -18899,8 +19106,17 @@ const VR71Settings=(()=>{
         if(p._vrPrivacyDeletion)await p._vrPrivacyDeletion;
         if(scope(p)!==identity||deletionRevision!==p._vrPrivacyDeletionRevision)throw Error('群组、设备或本机笔记已变化，请重新打开设置');
         if(p.engine?._v606Applying||p._v70Sealing||p._v611Recovering)throw Error('同步处理中，请稍后重试本次设置');
-        const before=api.policy(p),links={},attachments=new Set(),devices={};
-        for(const path of snapshot.notes){const rule=snapshot.devices[path]||{out:[],in:[]};devices[path]={out:api.parseIds(Array.isArray(rule.out)?rule.out.join(','):rule.out,p),in:api.parseIds(Array.isArray(rule.in)?rule.in.join(','):rule.in,p)};links[path]=api.attachments(p,path);for(const x of links[path])attachments.add(x);}
+        const prior=p.data.v70PrivateNotes?.[identity],before=api.policy(p),links={},attachments=new Set(),devices={};
+        const scopeFiles=await api.discover(p,snapshot.notes,await VRHiddenFiles.inventory(p.app.vault));
+        if(scope(p)!==identity||deletionRevision!==p._vrPrivacyDeletionRevision||prior!==p.data.v70PrivateNotes?.[identity]||
+           p.engine?._v606Applying||p._v70Sealing||p._v611Recovering)throw Error('隐私设置或同步状态已变化，请重新打开设置');
+        for(const path of snapshot.notes){
+          const rule=snapshot.devices[path]||{out:[],in:[]};
+          devices[path]={out:api.parseIds(Array.isArray(rule.out)?rule.out.join(','):rule.out,p),
+            in:api.parseIds(Array.isArray(rule.in)?rule.in.join(','):rule.in,p)};
+          links[path]=[...new Set([...api.attachments(p,path),...scopeFiles.linked.get(path)])];
+          for(const asset of links[path])attachments.add(asset);
+        }
         const existing=new Set(p.app.vault.getFiles().map(file=>file.path));
         const observedNotes=snapshot.notes.filter(path=>existing.has(path));
         p.data.v70PrivateNotes||={};p.data.v70PrivateNotes[identity]={...before,notes:snapshot.notes,devices,links,attachments:[...attachments],observedNotes};
@@ -18953,14 +19169,15 @@ const VR71Settings=(()=>{
 const VR71Transport=(()=>{
   const P=VaultRelayV4.prototype,T=Bridge.__testing,own=p=>p.engine.state.deviceId;
   const sealedDone=r=>!r.v70Sealed?.relevant||(r.v70PrivateVersions||[]).every(v=>Object.hasOwn(r.v70Sealed.decisions||{},v.index));
-  async function restricted(p){
+  async function restricted(p,refreshed=false){
     await VR70Privacy.reconcile(p);
+    if(!refreshed)await VR70Privacy.refresh(p);
     const rows=[],state=VR70Sealed.state(p),saved=VR70Privacy.policy(p);
     for(const path of saved.notes){
       if(VRLocalConflictBackup.contains(p,path))continue;
       const ids=VR70Privacy.recipients(p,path),access=ids.length?'partial':'closed';
       let hash=null,reason='',publishable=false;
-      try{VR601.physical(p,path);const a=p.app.vault.adapter;if(!await a.exists(path)){reason='完全受限 · 本机正文不存在；不发送删除版本';}
+      try{VR70Privacy.validatePrivate(p,path);VR601.physical(p,path);const a=p.app.vault.adapter;if(!await a.exists(path)){reason='完全受限 · 本机正文不存在；不发送删除版本';}
         else {hash=await T.sha256(await a.readBinary(path));const prior=state.known[path];
           const signature=JSON.stringify(ids.slice().sort());
           const links=await Promise.all(VR70Privacy.attachments(p,path).map(async name=>[name,await T.sha256(await a.readBinary(name))]));
@@ -18981,7 +19198,16 @@ const VR71Transport=(()=>{
   }
   function install(p){
     const e=p.engine;if(!e||e._v71Wrapped)return;e._v71Wrapped=true;
-    const preview=e.previewUpload.bind(e);e.previewUpload=async()=>{await VR70Privacy.reconcile(p);if(p._vrPrivacyDeletion)await p._vrPrivacyDeletion;const q=await preview();q.restricted=await restricted(p);q.v71PolicyRevision=p._v71PolicyRevision||0;return q;};
+    const preview=e.previewUpload.bind(e);
+    e.previewUpload=async()=>{
+      await VR70Privacy.reconcile(p);if(p._vrPrivacyDeletion)await p._vrPrivacyDeletion;
+      const scope=await VR70Privacy.refresh(p),q=await preview();
+      if(scope.identity!==VR70Privacy.key(p)||scope.policy!==p.data.v70PrivateNotes?.[scope.identity])
+        throw Error('隐私设置已变化，请重新预览');
+      for(const [id,reason] of scope.held)q.blocked.push({path:scope.actual.get(id),reason});
+      q.restricted=await restricted(p,true);q.v71PolicyRevision=p._v71PolicyRevision||0;
+      return q;
+    };
     const wrap=(method,isExport)=>{if(!e[method])return;const base=e[method].bind(e);e[method]=async(...args)=>{
       const opts={...(args[isExport?1:0]||{})},q=isExport?args[0]:await e.previewUpload();
       const selected=opts.selectedPaths??q.ready.map(x=>x.path),privateRows=(q.restricted||await restricted(p)).filter(x=>selected.includes(x.path));
@@ -19006,7 +19232,7 @@ const VR71Transport=(()=>{
     const selected=p._v71PrivateRows;if(!selected?.length)return write(p,m,name,entries);
     const fresh=await restricted(p);for(const row of selected)if(!fresh.some(x=>x.path===row.path&&x.publishable&&x.v71Fingerprint===row.v71Fingerprint))throw Error('隐私规则或受限内容已变化，请重新预览');
     if(selected.length>25||m.files.length+selected.length>120)throw Error('受限笔记或 ZIP 内文件数量超过本次上限，请分批生成');
-    const packet={noteVersions:[],routes:[],rows:selected,name},parts=[],index=[];
+    const packet={noteVersions:[],assetVersions:[],routes:[],rows:selected,name},parts=[],index=[];
     let payloadBytes=entries.reduce((sum,entry)=>sum+entry.data.length,0);
     for(const [memberIndex,row] of selected.entries()){
       const member='private/'+T.randomHex(32)+'.zip';
@@ -19019,6 +19245,7 @@ const VR71Transport=(()=>{
       if(bytes.length>T.MAX_ITEM_BYTES||payloadBytes>T.MAX_BUNDLE_BYTES)throw Error('受限内容超过增量 ZIP 的体积上限，请分批生成');
       parts.push({name:member,data:bytes});index.push({path:member,bytes:bytes.length,sha256:await T.sha256(bytes)});
       packet.noteVersions.push(...noteVersions);packet.routes.push(...routes);
+      packet.assetVersions.push(...versions.slice(1));
     }
     m.privateNotes=true;m.files=[...m.files,...index];
     const result=await write(p,m,name,[...entries,...parts]);p._v71BuiltPrivate=packet;return result;
@@ -19032,7 +19259,11 @@ const VR71Transport=(()=>{
     }else result=await create.call(this,options);
     const packet=this._v71BuiltPrivate,record=(this.data.bundleRecords||[]).findLast(r=>r.stored?.path===result.path);
     if(packet&&record&&packet.name===record.name){record.v70Sealed=true;record.v70PrivateVersions=packet.noteVersions;record.v70Recipients=[...new Set(packet.routes.flat())].filter(x=>x!==own(this));
-      const state=VR70Sealed.state(this);for(const row of packet.rows)state.known[row.path]={sha256:row.sha256,v71Fingerprint:row.v71Fingerprint};await this.persistTransport();}
+      const state=VR70Sealed.state(this);
+      for(const row of packet.rows)state.known[row.path]={sha256:row.sha256,v71Fingerprint:row.v71Fingerprint};
+      for(const asset of packet.assetVersions)state.known[asset.path]={sha256:asset.sha256};
+      await this.persistTransport();
+    }
     return result;
   };
   const finalize=P.finalizeConfirmedUpload;P.finalizeConfirmedUpload=async function(result){
@@ -19040,6 +19271,7 @@ const VR71Transport=(()=>{
     try{return await finalize.call(this,result);}finally{this._v71PrivateRows=null;this._v71BuiltPrivate=null;this._v71Finalizing=false;}
   };
   const checkOutgoing=VR70Privacy.checkOutgoing;VR70Privacy.checkOutgoing=async function(p,bytes,record){
+    await VR70Privacy.refresh(p);
     const parts=T.zipDecode(new Uint8Array(bytes));
     if(parts.has(VR_LEGACY_MANIFEST))throw new VRRetiredZipError();
     if([...parts.keys()].some(name=>name.startsWith('ack/')))throw new VRRetiredAckError();
@@ -19055,6 +19287,7 @@ const VR71Transport=(()=>{
         else routes.set(m.memberIndex,m.routes[0]);
       }
       if(record?.sha256!==digest||!notes||notes.length!==routes.size||notes.some(v=>{
+        VR70Privacy.validatePrivate(p,v.path);
         const ids=routes.get(v.index);
         return !VR70Privacy.blocks(p,v.path)||!ids||JSON.stringify(VR70Privacy.recipients(p,v.path).slice().sort())!==JSON.stringify(ids.filter(id=>id!==own(p)).sort());
       }))throw Error('受限内容开放范围已变化，请重新生成');
@@ -20584,6 +20817,7 @@ const VRNoteMix = (() => {
 
   function install(plugin) {
     VRBatchAttachments.installAndroidNomedia(plugin);
+    VRBatchAttachments.installHiddenAttachmentRenderer(plugin);
     installPureCatalogs(plugin);
     plugin.addCommand({id: 'data-mix', name: 'Data Mix：创建总目录分类与排序（文件夹）', callback: () => {
       const file = plugin.app.workspace?.getActiveFile?.();
@@ -20591,6 +20825,9 @@ const VRNoteMix = (() => {
     }});
     plugin.addCommand({id: 'table-mix', name: 'Table Mix：笔记目录与大纲', callback: () => openTable(plugin)});
     plugin.addCommand({id:'preview-legacy-attachments',name:'归并旧附件',callback:()=>{try{VRAttachmentConsolidation.open(plugin);}catch(error){notify(error);}}});
+    if(plugin.app.workspace?.on)plugin.registerEvent(plugin.app.workspace.on('editor-menu',(menu,editor,view)=>{
+      VRImageLinks.editorMenu(plugin,menu,editor,view?.file);
+    }));
     if (plugin.app.workspace?.on) plugin.registerEvent(plugin.app.workspace.on('file-menu', (menu, file) => {
       if (!file?.path) return;
       const folder = Array.isArray(file.children) ? file.path : (file.parent?.path || '');
@@ -20773,7 +21010,10 @@ const VRNoteMix = (() => {
       // The Markdown view can outlive the plugin when it is disabled or updated.
       plugin.register(()=>actions.forEach(action=>action.remove()));
       if(view.containerEl?.addEventListener){
-        plugin.registerDomEvent(view.containerEl,'contextmenu',event=>VRBatchAttachments.openEmbeddedImageMenu(plugin,event,view),true);
+        plugin.registerDomEvent(view.containerEl,'contextmenu',event=>{
+          VRImageLinks.contextMenu(plugin,event,view);
+          VRBatchAttachments.openEmbeddedImageMenu(plugin,event,view);
+        },true);
       }
       void refreshCatalog(view);
     };
@@ -21382,11 +21622,14 @@ const VRBatchAttachments = (() => {
     return String(file?.extension || file?.name?.split('.').pop() || file?.path?.split('.').pop() || '').toLowerCase();
   }
   function isImageFile(file) { return !!file && !Array.isArray(file.children) && IMAGE_EXTENSIONS.has(extensionOf(file)); }
-  function attachmentLink(app,file,sourcePath){
+  function attachmentLink(app,file,sourcePath,allowNative=true){
     const image=IMAGE_EXTENSIONS.has(extensionOf(file));
-    const label=image?'':'📎 '+file.name;
-    const generated=app.fileManager?.generateMarkdownLink?.(file,sourcePath,undefined,label);
-    const path=file.path;
+    const path=String(file?.path||'');
+    if(!path)throw Error('无法确定已保存附件的路径');
+    const name=String(file?.name||path.split('/').at(-1)||'附件');
+    const label=image?'':'📎 '+name;
+    const generated=allowNative&&file&&typeof file.name==='string'
+      ?app.fileManager?.generateMarkdownLink?.(file,sourcePath,undefined,label):null;
     const prefix=image?'!':'';
     // Keep links unambiguous when another attachment with the same name is added later.
     if((!generated||/^!?\[\[/.test(generated))&&!/[\[\]|#%]/.test(path)){
@@ -21428,7 +21671,11 @@ const VRBatchAttachments = (() => {
         const path=await uniqueAttachmentPath(vault,folder,file.name);
         const bytes=new Uint8Array(await file.arrayBuffer());
         const saved=await vault.createBinary(path,bytes);
-        inserted.push({file:saved,path,link:attachmentLink(app,saved,sourcePath)});
+        // Some mobile Vault adapters resolve createBinary without returning the
+        // TFile. The bytes are already written, so build a path-based link
+        // instead of passing null into Obsidian's generateMarkdownLink.
+        const linkFile=saved&&typeof saved.path==='string'?saved:{path,name:path.split('/').at(-1)};
+        inserted.push({file:saved,path,link:attachmentLink(app,linkFile,sourcePath,!!saved)});
       }catch(error){failed.push({name:file?.name||'未知文件',error:String(error?.message||error)});}
     }
     if(inserted.length){
@@ -21470,7 +21717,7 @@ const VRBatchAttachments = (() => {
     if(!OBS.Platform?.isAndroidApp||!folder||!folder.split('/').every(Boolean))return false;
     const vault=plugin.app.vault,path=folder+'/.nomedia';
     if(vault.getAbstractFileByPath?.(path)||await vault.adapter?.exists?.(path))return false;
-    try{await vault.create(path,'');return true;}
+    try{await vault.adapter.write(path,'');return true;}
     catch(error){if(vault.getAbstractFileByPath?.(path)||await vault.adapter?.exists?.(path))return false;throw error;}
   }
   function installAndroidNomedia(plugin) {
@@ -21490,6 +21737,74 @@ const VRBatchAttachments = (() => {
     };
     if(plugin.app.workspace?.onLayoutReady)plugin.app.workspace.onLayoutReady(scan);
     else scan();
+  }
+  function hiddenAttachmentPath(value) {
+    const path=cleanLinkpath(value).replace(/^\/+/, '');
+    if(!path||!VRAttachmentPaths.inAttachments(path)||/^VaultRelay-Transfer(?:\/|$)/i.test(path))return '';
+    if(!path.split('/').every(part=>part&&part!=='.'&&part!=='..'&&!/[\\:\x00-\x1f]/.test(part)))return '';
+    return path;
+  }
+  async function renderHiddenAttachmentEmbeds(plugin,element) {
+    const vault=plugin?.app?.vault;
+    if(!vault?.adapter?.readBinary||!element?.querySelectorAll)return 0;
+    const embeds=[...(element.matches?.('.internal-embed.mod-empty-attachment[src]')?[element]:[]),...element.querySelectorAll('.internal-embed.mod-empty-attachment[src]')];
+    let rendered=0;
+    for(const embed of embeds){
+      const raw=embed.getAttribute('src');
+      let path=hiddenAttachmentPath(raw);
+      if(!path||!isImageFile({path}))continue;
+      try{
+        if(!await vault.adapter.exists(path)){
+          let decoded;try{decoded=decodeURIComponent(path);}catch(_){}
+          if(!decoded||decoded===path||!await vault.adapter.exists(decoded))continue;
+          path=decoded;
+        }
+        const data=await vault.adapter.readBinary(path);
+        if(!data?.byteLength||!embed.isConnected)continue;
+        const view=element.ownerDocument||globalThis.document,win=view?.defaultView||globalThis.window;
+        if(!view?.createElement||!win?.URL?.createObjectURL||typeof win.Blob!=='function')continue;
+        const blobUrl=win.URL.createObjectURL(new win.Blob([new Uint8Array(data)],{type:imageMimeType({path})}));
+        const image=view.createElement('img');
+        image.alt=path.split('/').at(-1)||'';
+        image.dataset.vrHiddenAttachmentPath=path;
+        image.addEventListener('load',()=>win.URL.revokeObjectURL(blobUrl),{once:true});
+        image.addEventListener('error',()=>win.URL.revokeObjectURL(blobUrl),{once:true});
+        image.src=blobUrl;
+        embed.dataset.vrHiddenAttachmentPath=path;
+        embed.classList.remove('mod-empty-attachment','file-embed');
+        embed.classList.add('image-embed','is-loaded');
+        embed.replaceChildren(image);
+        rendered++;
+      }catch(error){console.warn('Vault Relay hidden attachment preview',path,error);}
+    }
+    return rendered;
+  }
+  function installHiddenAttachmentRenderer(plugin) {
+    const doc=globalThis.document,Observer=globalThis.MutationObserver;
+    if(!doc?.documentElement||typeof Observer!=='function'||plugin._vrHiddenAttachmentObserver)return false;
+    let queued=false;
+    const pending=new Set();
+    const collect=node=>{
+      if(node?.nodeType!==1)return;
+      if(node.matches?.('.internal-embed.mod-empty-attachment[src]'))pending.add(node);
+      for(const embed of node.querySelectorAll?.('.internal-embed.mod-empty-attachment[src]')||[])pending.add(embed);
+    };
+    const observer=new Observer(records=>{
+      for(const record of records){
+        if(record.type==='attributes')collect(record.target);
+        else for(const node of record.addedNodes||[])collect(node);
+      }
+      if(!pending.size||queued)return;
+      queued=true;
+      Promise.resolve().then(async()=>{
+        queued=false;const batch=[...pending];pending.clear();
+        for(const embed of batch)await renderHiddenAttachmentEmbeds(plugin,embed);
+      });
+    });
+    observer.observe(doc.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+    plugin._vrHiddenAttachmentObserver=observer;
+    plugin.register?.(()=>{observer.disconnect();delete plugin._vrHiddenAttachmentObserver;pending.clear();});
+    return true;
   }
   function imageMimeType(file) { return IMAGE_MIME_TYPES[extensionOf(file)]||'application/octet-stream'; }
   function imageBytesToBase64(bytes) {
@@ -21697,7 +22012,7 @@ const VRBatchAttachments = (() => {
     input.addEventListener('change',async()=>{const files=Array.from(input.files||[]);cleanup();if(!files.length)return;try{const result=await copyAndInsert(plugin.app,editor,sourcePath,files,()=>view.file?.path===sourcePath&&view.editor===editor);const count=result.inserted.length;if(result.failed.length)new Notice('已插入 '+count+' 个附件；'+result.failed.length+' 个失败：'+result.failed.map(x=>x.name+'（'+x.error+'）').join('；'),10000);else new Notice('已插入 '+count+' 个附件',5000);}catch(error){new Notice('插入附件失败：'+String(error?.message||error),8000);}}, {once:true});
     input.addEventListener('cancel',cleanup,{once:true});input.click();
   }
-  return {openPicker,copyAndInsert,attachmentLink,attachmentFolderForNote,extensionOf,isImageFile,imagesInFolder,isAttachmentFolder,attachmentRoots,ensureAndroidNomedia,installAndroidNomedia,addFileMenuItems,openEmbeddedImageMenu,saveImages,saveImagesAndroid,shareImagesWeb,resolveEmbeddedImage};
+  return {openPicker,copyAndInsert,attachmentLink,attachmentFolderForNote,extensionOf,isImageFile,imageMimeType,imagesInFolder,isAttachmentFolder,attachmentRoots,ensureAndroidNomedia,installAndroidNomedia,hiddenAttachmentPath,renderHiddenAttachmentEmbeds,installHiddenAttachmentRenderer,addFileMenuItems,openEmbeddedImageMenu,saveImages,saveImagesAndroid,shareImagesWeb,resolveEmbeddedImage};
 })();
 module.exports.__testing.noteMix = VRNoteMix;
 module.exports.__testing.batchAttachments = VRBatchAttachments;
@@ -21797,12 +22112,15 @@ const VRAttachmentConsolidation = (() => {
   }
   async function verifyLinks(plugin,row,count) {
     const {app}=plugin,owner=row.owners[0];
-    for(let attempt=0;attempt<45;attempt++){
-      const links=app.metadataCache.resolvedLinks?.[owner] || {};
-      if(links[row.target]===count && !links[row.source])return;
-      await new Promise(resolve=>setTimeout(resolve,45));
+    // The native link index ignores dot directories. Check the actual note instead.
+    for(const delay of [0,60,180,480,1200]){
+      if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+      let matches=0;
+      const text=await app.vault.adapter.read(owner);
+      const paths=VR70Privacy.explicitLinks(text,owner,null,path=>{if(path===row.target)matches++;});
+      if(matches===count&&!paths.has(row.source))return;
     }
-    throw Error('附件已移动，但未能确认链接更新；请在原笔记中检查。未继续移动其他附件');
+    throw Error('附件已移动，但未能确认链接更新，请检查原笔记');
   }
   async function apply(plugin,confirmed,{onProgress,stopped=()=>false}={}) {
     if(running.has(plugin))throw Error('正在归并旧附件');
@@ -21811,16 +22129,12 @@ const VRAttachmentConsolidation = (() => {
       ensureReady(plugin);
       const {app}=plugin,{vault}=app, refreshed=plan(plugin);
       const selected=confirmed.rows.filter(row=>!row.reason),current=new Map(refreshed.rows.map(row=>[row.source,row]));
-      // No action if the accepted batch changed before execution.
-      for(const row of selected){
-        const fresh=current.get(row.source);
-        if(!fresh||fresh.reason||fresh.target!==row.target||fresh.owners[0]!==row.owners[0]||fresh.references!==row.references||fresh.version!==row.version)
-          throw Error('清单中的文件或引用已变动，请关闭后重新打开「归并旧附件」。');
-      }
-      const moved=[];let issue=null;
+      const moved=[],issues=[];
       for(const row of selected){
         if(stopped())break;
-        const source=vault.getAbstractFileByPath(row.source);
+        ensureReady(plugin);
+        onProgress?.(moved.length+issues.length,selected.length);
+        const fresh=current.get(row.source),source=vault.getAbstractFileByPath(row.source);
         const owner=row.owners[0],folder=row.target.slice(0,row.target.lastIndexOf('/'));
         function validate(){
           ensureReady(plugin);
@@ -21831,22 +22145,23 @@ const VRAttachmentConsolidation = (() => {
           for(const path of [owner,row.source,row.target]){assertVaultContentDestination(vault,path);VR601.physical(plugin,path);}
         }
         try{
+          if(!fresh||fresh.reason||fresh.target!==row.target||fresh.owners[0]!==owner||fresh.references!==row.references||fresh.version!==row.version)
+            throw Error('清单中的文件或引用已变动，请重新核对');
           validate();
           await VR761Vault.folders(vault,folder);
           if(vault.getAbstractFileByPath(row.target)||await vault.adapter.exists(row.target))throw Error('目标已存在，未覆盖');
           validate();
           if(stopped())break;
-          onProgress?.(moved.length,selected.length);
           const size=source.stat.size;
           // The host moves this exact file and updates its backlinks with the user’s setting.
           await app.fileManager.renameFile(source,row.target);
-          const at=vault.getAbstractFileByPath(row.target);
-          if(vault.getAbstractFileByPath(row.source)||at?.stat?.size!==size)throw Error('移动后的文件状态未能确认，请检查原位置和目标位置');
+          const at=await VRHiddenFiles.lookup(vault,row.target);
+          if(await vault.adapter.exists(row.source)||at?.stat?.size!==size)throw Error('移动后的文件状态未能确认，请检查原位置和目标位置');
           await verifyLinks(plugin,row,row.references);
           moved.push(row);
-        }catch(error){issue={source:row.source,target:row.target,message:String(error.message||error)};break;}
+        }catch(error){issues.push({source:row.source,target:row.target,owner,message:String(error.message||error)});}
       }
-      return {moved,issue,stopped:stopped()};
+      return {moved,issues,issue:issues[0]||null,stopped:stopped()};
     }finally{running.delete(plugin);}
   }
   function open(plugin) {
@@ -21860,30 +22175,71 @@ const VRAttachmentConsolidation = (() => {
     execute.disabled=!result.ready;
     const cancel=controls.createEl('button',{text:'关闭'});cancel.type='button';
     const status=root.createEl('p');status.setAttribute('role','status');
+    const problems=root.createEl('ol',{cls:'vr-attachment-plan'});
+    const broken=root.createDiv();
     const list=root.createEl('ol',{cls:'vr-attachment-plan'});
     const more=root.createEl('button',{text:'查看更多'});more.type='button';
-    let at=0,closed=false,executing=false;
+    let at=0,closed=false,executing=false,scan=0;
+    function attachPicker(item,refs){
+      if(!refs.length)return;
+      const done=(ref,path)=>{
+        item.textContent=ref.note+' · 已指定 '+path;
+        item.removeEventListener?.('contextmenu',menu);
+        if(!closed)void showMissing();
+      };
+      const menu=event=>{
+        if(executing||!OBS.Menu)return;
+        event.preventDefault();
+        const actions=new OBS.Menu(plugin.app);
+        VRImageLinks.add(plugin,actions,refs,done);
+        actions.showAtMouseEvent(event);
+      };
+      item.addEventListener('contextmenu',menu);
+      item.createEl('button',{text:'重新指定图片'}).addEventListener('click',()=>VRImageLinks.open(plugin,refs,done));
+    }
+    async function showMissing(){
+      const id=++scan;
+      broken.empty();
+      try{
+        const refs=await VRImageLinks.missing(plugin);
+        if(closed||id!==scan||!refs.length)return;
+        broken.createEl('strong',{text:'待核对的图片链接（右键或点击重新指定）'});
+        const links=broken.createEl('ol',{cls:'vr-attachment-plan'});
+        for(const ref of refs){
+          const item=links.createEl('li');
+          item.createEl('strong',{text:ref.note+' · 第 '+ref.line+' 行'});
+          item.createEl('div',{text:ref.original});
+          attachPicker(item,[ref]);
+        }
+      }catch(error){if(!closed&&id===scan)broken.textContent='图片链接检查未完成：'+String(error.message||error);}
+    }
     modal.onClose=()=>{closed=true;};
     cancel.addEventListener('click',()=>modal.close());
     execute.addEventListener('click',async()=>{
       if(executing||!result.ready||execute.disabled)return;
       executing=true;execute.disabled=true;cancel.textContent='停止并关闭';
+      scan++;broken.empty();
       status.textContent='正在校验附件与链接…';
       try{
         const outcome=await apply(plugin,result,{stopped:()=>closed,onProgress:(done,total)=>{
           if(!closed)status.textContent='正在归并 '+(done+1)+' / '+total;
         }});
         if(!closed){
-          status.textContent='已归并 '+outcome.moved.length+' 项。';
-          if(outcome.issue){
-            status.textContent+=' 已停止：'+outcome.issue.message;
-            root.createEl('p',{text:'请核对：'+outcome.issue.source+' → '+outcome.issue.target});
+          status.textContent='已归并 '+outcome.moved.length+' 项，需核对 '+outcome.issues.length+' 项。';
+          for(const issue of outcome.issues){
+            const item=problems.createEl('li');
+            item.createEl('strong',{text:issue.owner+' · '+issue.message});
+            item.createEl('div',{text:issue.source+' → '+issue.target});
+            const file=plugin.app.vault.getAbstractFileByPath(issue.owner);
+            const refs=VRImageLinks.references(plugin.app,file).filter(ref=>
+              fold(ref.path.split('/').pop())===fold(issue.source.split('/').pop()));
+            attachPicker(item,refs);
           }
         }else if(outcome.moved.length||outcome.issue){
-          new OBS.Notice('已归并 '+outcome.moved.length+' 项'+(outcome.issue?'，停止原因：'+outcome.issue.message:''),9000);
+          new OBS.Notice('已归并 '+outcome.moved.length+' 项，需核对 '+outcome.issues.length+' 项',9000);
         }
       }catch(error){if(!closed){status.textContent=String(error.message||error);execute.disabled=false;}}
-      finally{executing=false;cancel.textContent='关闭';}
+      finally{executing=false;cancel.textContent='关闭';if(!closed)await showMissing();}
     });
     const render=()=>{
       for(const row of result.rows.slice(at,at+40)){
@@ -21894,9 +22250,252 @@ const VRAttachmentConsolidation = (() => {
       at+=40;more.hidden=at>=result.rows.length;
     };
     more.addEventListener('click',render);render();
+    modal.onOpen=showMissing;
     modal.open();return modal;
   }
-  return {plan,apply,open};
+  return {plan,apply,open,protectedFiles,busy:p=>busy(p)||running.has(p)};
 })();
 
 module.exports.__testing.attachmentConsolidation = VRAttachmentConsolidation;
+
+// Repoint one indexed occurrence. Never use a filename or the rendered alt text
+// as authority to replace links throughout a note.
+const VRImageLinks=(()=>{
+  const key=path=>path.normalize('NFC').toLowerCase();
+  const leaf=path=>path.split('/').pop();
+  const parent=path=>path.slice(0,path.lastIndexOf('/'));
+  const image=path=>VRBatchAttachments.isImageFile({path});
+  const ordinary=(vault,path)=>!!path&&/\.md$/i.test(path)&&!/^总目录\.md$/i.test(leaf(path))&&
+    VaultComparison.allowed(path)&&!isObsidianConfigPath(vault,path)&&!VRAttachmentPaths.isAttachmentFile(path)&&!/(^|\/)\./.test(path);
+  const allowed=(vault,path,blocked)=>VRHiddenFiles.hidden(path)&&VaultComparison.allowed(path)&&image(path)&&
+    !isObsidianConfigPath(vault,path)&&!blocked.has(key(path))&&!VR70Privacy.owners(path).some(owner=>blocked.has(key(owner)));
+  async function restrictions(plugin){
+    const {vault,metadataCache}=plugin.app,blocked=VRAttachmentConsolidation.protectedFiles(plugin);
+    // Include explicit links from other groups even before the next sync preview.
+    const notes=new Set(Object.values(plugin.data.v70PrivateNotes||{}).flatMap(policy=>policy?.notes||[]));
+    for(const note of notes){
+      if(!VaultComparison.allowed(note)||isObsidianConfigPath(vault,note))continue;
+      VR601.physical(plugin,note);
+      if(!await vault.adapter.exists(note))continue;
+      for(const path of VR70Privacy.explicitLinks(await vault.adapter.read(note),note,metadataCache?.unresolvedLinks?.[note]))blocked.add(key(path));
+    }
+    return blocked;
+  }
+  function decoded(value){
+    try{return decodeURIComponent(value);}catch(_){return value;}
+  }
+  function references(app,file){
+    if(!ordinary(app.vault,file?.path))return [];
+    const cache=app.metadataCache?.getFileCache?.(file),refs=[];
+    for(const entry of [...(cache?.embeds||[]),...(cache?.links||[])]){
+      const {original,position}=entry,start=position?.start?.offset;
+      if(!original||!Number.isInteger(start)||start<0||position.end?.offset!==start+original.length)continue;
+      const wiki=/^!?\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]$/.exec(original);
+      const match=wiki||/^!?\[(?:\\.|[^\]\\\n])*\]\(\s*(<[^>\n]+>|(?:[^\s()]|\([^()\n]*\))+)(?:\s+["'][^\n]*?["'])?\s*\)$/.exec(original);
+      if(!match)continue;
+      const raw=match[1].replace(/^<|>$/g,'').split('#')[0].trim(),path=decoded(raw);
+      if(!image(path)||/^(?:[a-z][\w+.-]*:|\/\/)/i.test(path)||path.includes('\\'))continue;
+      const offset=original.indexOf(raw,wiki?original.indexOf('[[')+2:original.lastIndexOf('](')+2);
+      if(offset<0)continue;
+      const explicit=[...VR70Privacy.explicitLinks(original,file.path)][0];
+      refs.push({note:file.path,original,start,line:position.start.line+1,column:position.start.col+1,path,explicit,wiki:!!wiki,offset,length:raw.length});
+    }
+    return refs.sort((a,b)=>a.start-b.start);
+  }
+  async function missing(plugin){
+    const {app}=plugin,{vault,metadataCache}=app,rows=[];
+    if(!metadataCache?.getFileCache||!metadataCache.getFirstLinkpathDest)return rows;
+    const blocked=VRAttachmentConsolidation.protectedFiles(plugin);
+    for(const file of vault.getMarkdownFiles?.()||vault.getFiles()){
+      if(blocked.has(key(file.path)))continue;
+      for(const ref of references(app,file)){
+        try{
+          if(ref.explicit&&VRHiddenFiles.hidden(ref.explicit)){
+            if(!allowed(vault,ref.explicit,blocked))continue;
+            VR601.physical(plugin,ref.explicit);
+            if(await VRHiddenFiles.lookup(vault,ref.explicit))continue;
+          }else if(metadataCache.getFirstLinkpathDest(ref.path,file.path))continue;
+        }catch(_){/* An unreadable destination also needs manual review. */}
+        rows.push(ref);
+      }
+    }
+    return rows;
+  }
+  function replace(ref,target){
+    let path=target;
+    if(ref.wiki){
+      if(/[\[\]#%|]/.test(target))throw Error('此文件名不能安全地写入双链，请选择其他图片');
+    }else{
+      const depth=ref.note.split('/').length-1;
+      path=(depth?'../'.repeat(depth):'./')+target.split('/').map(s=>encodeURIComponent(s).replace(/\(/g,'%28').replace(/\)/g,'%29')).join('/');
+    }
+    const result=ref.original.slice(0,ref.offset)+path+ref.original.slice(ref.offset+ref.length);
+    if(!VR70Privacy.explicitLinks(result,ref.note).has(target))throw Error('无法核对新链接，请检查文件名');
+    return result;
+  }
+  function validate(plugin,ref,blocked,target){
+    const {vault}=plugin.app;
+    if(VRAttachmentConsolidation.busy(plugin))throw Error('正在归并或同步，请稍后再试');
+    const file=vault.getAbstractFileByPath(ref.note);
+    if(!ordinary(vault,ref.note)||!file||blocked.has(key(ref.note))||
+      (target&&!allowed(vault,target,blocked)))throw Error('笔记或图片受限，或已不在可选范围内');
+    VR601.physical(plugin,ref.note);
+    if(target)VR601.physical(plugin,target);
+    return file;
+  }
+  function checkText(text,ref){
+    if(text.slice(ref.start,ref.start+ref.original.length)!==ref.original)throw Error('原链接已变动，请重新打开');
+  }
+  async function confirm(plugin,ref,before,target,preview){
+    const {vault,workspace}=plugin.app;
+    const file=validate(plugin,ref,await restrictions(plugin),target);
+    const bytes=new Uint8Array(await vault.adapter.readBinary(target));
+    if(!bytes.length||bytes.length!==preview.length||bytes.some((b,i)=>b!==preview[i]))throw Error('图片已变动，请重新选择');
+    const replacement=replace(ref,target);
+    const after=before.slice(0,ref.start)+replacement+before.slice(ref.start+ref.original.length);
+    if(before===after)throw Error('已经指向这张图片');
+    await vault.process(file,current=>{
+      validate(plugin,ref,VRAttachmentConsolidation.protectedFiles(plugin),target);
+      checkText(current,ref);
+      if(file.path!==ref.note||current!==before)throw Error('笔记已变动，请重新打开');
+      for(const {view} of workspace.getLeavesOfType?.('markdown')||[]){
+        if(view.file?.path===ref.note&&view.getMode?.()==='source'&&view.editor?.getValue()!==current)
+          throw Error('笔记有尚未保存的编辑，请保存后重试');
+      }
+      return after;
+    });
+    if(await vault.read(file)!==after)throw Error('未能核对新链接，请检查原笔记');
+  }
+  const title='从 .attachments 重新指定图片';
+  const menus=new WeakSet();
+  function add(plugin,menu,refs,done){
+    if(!refs.length||menus.has(menu)||VRAttachmentConsolidation.protectedFiles(plugin).has(key(refs[0].note)))return;
+    menus.add(menu);
+    menu.addItem(item=>item.setTitle(title).setIcon('image').onClick(()=>open(plugin,refs,done)));
+  }
+  function contextMenu(plugin,event,view){
+    const el=event.target?.closest?.('.internal-embed[src], a.internal-link[data-href]');
+    if(!el||!view.containerEl.contains(el)||el.parentElement?.closest?.('.markdown-embed')||!OBS.Menu?.forEvent)return;
+    const raw=el.getAttribute('data-href')||el.getAttribute('src');
+    if(!raw)return;
+    const path=decoded(raw.split('|')[0].split('#')[0].trim());
+    const refs=references(plugin.app,view.file).filter(ref=>ref.path===path||ref.explicit===path);
+    if(refs.length)add(plugin,OBS.Menu.forEvent(event),refs);
+  }
+  function editorMenu(plugin,menu,editor,file){
+    if(!editor?.posToOffset||!file)return;
+    const at=editor.posToOffset(editor.getCursor());
+    add(plugin,menu,references(plugin.app,file).filter(ref=>ref.start<=at&&at<ref.start+ref.original.length));
+  }
+  function open(plugin,refs,done){
+    const {vault}=plugin.app,modal=new OBS.Modal(plugin.app),root=modal.contentEl;
+    modal.setTitle?.(title);
+    root.addClass('vr-image-links');
+    root.createEl('strong',{text:refs[0].note});
+    const status=root.createEl('p',{text:'正在读取可选图片…'});
+    status.setAttribute('role','status');
+    const form=root.createDiv(),controls=root.createDiv({cls:'vr-image-edit-buttons'});
+    const save=controls.createEl('button',{text:'确认修改链接',cls:'mod-cta'});
+    save.disabled=true;
+    const cancel=controls.createEl('button',{text:'保留原链接'});
+    cancel.addEventListener('click',()=>modal.close());
+    let closed=false,url,revision=0;
+    function release(){if(url)URL.revokeObjectURL(url);url=null;}
+    modal.onClose=()=>{closed=true;release();};
+    const fail=error=>{if(!closed)status.textContent=String(error.message||error);};
+    modal.onOpen=async()=>{
+      try{
+        const blocked=await restrictions(plugin),file=validate(plugin,refs[0],blocked);
+        const before=await vault.read(file);
+        for(const ref of refs)checkText(before,ref);
+        const files=(await VRHiddenFiles.inventory(vault)).map(f=>f.path).filter(path=>allowed(vault,path,blocked));
+        if(closed)return;
+        if(!files.length){status.textContent='未找到可选的 .attachments 图片，原链接已保留。';return;}
+        files.sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));
+        function select(label){
+          const row=form.createEl('label',{text:label});
+          return row.createEl('select');
+        }
+        function option(list,label,value){list.createEl('option',{text:label}).value=value;}
+        const occurrence=select('原链接位置');
+        if(refs.length>1)option(occurrence,'请选择要修改的原链接','');
+        refs.forEach((ref,i)=>option(occurrence,'第 '+ref.line+' 行'+(ref.column?'，第 '+ref.column+' 列':'')+' · '+ref.original,String(i)));
+        occurrence.value=refs.length===1?'0':'';
+        const original=form.createEl('p');
+        const folder=select('图片文件夹'),picture=select('图片');
+        const pathLabel=form.createEl('p'),preview=form.createDiv();
+        let ref,target,bytes;
+        function clear(){
+          revision++;release();preview.empty();save.disabled=true;target=null;bytes=null;pathLabel.textContent='';
+        }
+        function folders(){
+          clear();
+          folder.empty();picture.empty();
+          if(occurrence.value===''){
+            ref=null;original.textContent='';status.textContent='找到多处引用，请按位置选择要修改的链接。';
+            return;
+          }
+          ref=refs[Number(occurrence.value)];
+          original.textContent=ref.original;
+          const matches=files.filter(path=>key(leaf(path))===key(leaf(ref.path)));
+          if(matches.length)option(folder,'全部同名图片（'+matches.length+'）','');
+          const dirs=[...new Set(files.map(parent))];
+          for(const dir of dirs)option(folder,dir,dir);
+          folder.value=matches.length?'':dirs[0];
+          pictures();
+        }
+        function pictures(){
+          clear();picture.empty();
+          option(picture,'请选择图片','');
+          for(const path of files){
+            if(folder.value?parent(path)===folder.value:key(leaf(path))===key(leaf(ref.path)))
+              option(picture,folder.value?leaf(path):path,path);
+          }
+          picture.value='';
+          status.textContent='确认后只修改所选链接，图片文件保留原位。';
+        }
+        occurrence.addEventListener('change',folders);
+        folder.addEventListener('change',pictures);
+        picture.addEventListener('change',async()=>{
+          clear();
+          const selected=picture.value,id=revision;
+          if(!selected)return;
+          try{
+            validate(plugin,ref,await restrictions(plugin),selected);
+            const raw=new Uint8Array(await vault.adapter.readBinary(selected));
+            if(closed||id!==revision)return;
+            if(!raw.length)throw Error('图片文件为空');
+            pathLabel.textContent=replace(ref,selected);
+            url=URL.createObjectURL(new Blob([raw],{type:VRBatchAttachments.imageMimeType({path:selected})}));
+            const img=preview.createEl('img');
+            img.alt=leaf(selected);
+            img.addEventListener('error',()=>{if(id===revision){save.disabled=true;status.textContent='图片预览失败，请重新选择';}});
+            img.addEventListener('load',()=>{
+              if(closed||id!==revision)return;
+              target=selected;bytes=raw;save.disabled=false;
+              status.textContent='请核对图片和新链接。';
+            },{once:true});
+            status.textContent='正在加载图片…';
+            img.src=url;
+          }catch(error){if(id===revision)fail(error);}
+        });
+        save.addEventListener('click',async()=>{
+          if(save.disabled||closed||!target)return;
+          for(const control of [save,cancel,occurrence,folder,picture])control.disabled=true;
+          try{
+            await confirm(plugin,ref,before,target,bytes);
+            modal.close();new OBS.Notice('已更新所选图片链接');
+            done?.(ref,target);
+          }catch(error){
+            fail(error);
+            for(const control of [cancel,occurrence,folder,picture])control.disabled=false;
+          }
+        });
+        folders();
+      }catch(error){fail(error);}
+    };
+    modal.open();return modal;
+  }
+  return {open,add,missing,contextMenu,editorMenu,references};
+})();
+module.exports.__testing.imageLinks=VRImageLinks;
